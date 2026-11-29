@@ -306,6 +306,23 @@ def rejected_frames_text(rows):
             + "\n".join(lines))
 
 
+SKIPPED_RUN_MARKER = Path(__file__).resolve().parent.parent / "data" / ".last_skipped_run"
+
+
+def skipped_run_note(path=None):
+    """One line when a nightly run was skipped by local_pipeline.sh's power and
+    network gate (2026-11-28), else "". The pipeline writes the marker on a
+    skip and removes it after this email goes out."""
+    p = Path(path) if path else SKIPPED_RUN_MARKER
+    try:
+        day, state = p.read_text().strip().split("|", 1)
+    except (OSError, ValueError):
+        return ""
+    when = datetime.strptime(day, "%Y-%m-%d").strftime("%a %b %d")
+    return (f"The {when} run was skipped ({state} at the deadline). That night's forecast "
+            f"was not made; its counts are backfilled by this run.")
+
+
 def cloudflare_note(day=None, path=None):
     """One line naming tonight's Cloudflare refusals, or "" when there were none."""
     b = srl.blocks_on(day, path)
@@ -361,20 +378,15 @@ def band_health_note():
             # A single hour cannot be "constant"; don't call one a collapse.
             flat = len(lower) > 1 and float(lower.max() - lower.min()) <= FLAT_EDGE_TOLERANCE
             if flat or share >= LOWER_EDGE_PINNED_SHARE_TRIGGER:
-                why = (f"does not vary at all across the hours forecast at "
+                why = (f"does not vary at all across hours forecast at "
                        f"{BUSY_FORECAST_MIN:g}+ (every one at {lower.iloc[0]:.2f})" if flat else
                        f"sits at zero on {pinned} of the {len(lower)} hours forecast at "
                        f"{BUSY_FORECAST_MIN:g}+ surfers")
+                # Kept short on purpose (Joel, 2026-11-28: the old paragraph
+                # was too long). The why is in PROJECT_HISTORY 2026-10-20.
                 lines.append(
-                    f"The forecast band's lower edge {why} in {newest[-1].name} "
-                    f"(nominal lower quantile q{lo_q:g}). A band that cannot be missed "
-                    f"from below inflates the coverage figure instead of describing the "
-                    f"uncertainty. Since 2026-10-20 these edges come from a hurdle fit, "
-                    f"whose zeros on quiet hours are informative -- so this is either the "
-                    f"empty-hour classifier predicting emptiness everywhere or the "
-                    f"conditional quantiles having collapsed. Check for 'Degenerate "
-                    f"quantile level(s)' and the 'Hurdle band:' line in the chart step's "
-                    f"output, and see PROJECT_HISTORY 2026-10-20.")
+                    f"lower edge {why} in {newest[-1].name}. Check the chart step's "
+                    f"'Degenerate quantile' and 'Hurdle band' lines.")
         except (OSError, ValueError, KeyError, IndexError) as e:
             lines.append(f"Could not read {newest[-1].name} to check the band "
                          f"({type(e).__name__}).")
@@ -398,11 +410,9 @@ def band_health_note():
             hi_q = float(recent["band_upper_q"].iloc[-1]) if "band_upper_q" in recent else 0.90
             if below > BELOW_BAND_TRIGGER or above > ABOVE_BAND_TRIGGER:
                 lines.append(
-                    f"Over the last {COVERAGE_WINDOW_DAYS} days ({len(recent):,} scored hours) "
-                    f"{below:.0%} of hours fell below the forecast band (target {lo_q:.0%}) and "
-                    f"{above:.0%} above it (target {1 - hi_q:.0%}). The band no longer describes "
-                    f"the spread it claims; check the 'Hurdle band:' line in the chart step's "
-                    f"output and the lead-band factors (calibrate_lead_bands.py).")
+                    f"last {COVERAGE_WINDOW_DAYS} days ({len(recent):,} hours): {below:.0%} of hours fell "
+                    f"below the band (target {lo_q:.0%}), {above:.0%} above (target {1 - hi_q:.0%}). "
+                    f"See the chart step's 'Band edge calibration' line.")
     except (OSError, ValueError, KeyError) as e:
         lines.append(f"Could not read the forecast log to check the band's coverage "
                      f"({type(e).__name__}).")
@@ -917,6 +927,7 @@ def main():
     # Quiet unless Surfline's Cloudflare check refused requests during tonight's
     # run (surfline_request_log.py; Joel asked to hear about every block).
     block_note = cloudflare_note()
+    skip_note = skipped_run_note()
     rejected = rejected_frames(target_date)
     rejected_note = rejected_frames_text(rejected)
 
@@ -939,6 +950,7 @@ def main():
 
     body = (f"Surf crowd forecast vs. actual for {target_date.strftime('%A, %B %d, %Y')}\n\n"
             f"{headline}\n"
+            + (f"\n{skip_note}\n" if skip_note else "")
             + (f"\n{band_note}" if band_note else "")
             + (f"\n{block_note}\n" if block_note else "")
             + f"{tide_note}\n"
@@ -963,6 +975,9 @@ def main():
         f'<div style="color:#666;font-size:13px;margin-bottom:14px;">'
         f'{target_date.strftime("%A, %B %d, %Y")}</div>'
         f'<p style="margin:0 0 14px 0;"><b>{headline}</b></p>'
+        + (f'<p style="margin:0 0 14px 0;padding:10px 12px;background:#fdf3e3;'
+           f'border-left:3px solid #d08a1d;color:#5a4209;font-size:13px;">'
+           f'{skip_note}</p>' if skip_note else "")
         + (f'<p style="margin:0 0 14px 0;padding:10px 12px;background:#fdf3e3;'
            f'border-left:3px solid #d08a1d;color:#5a4209;font-size:13px;">'
            f'{band_note.strip()}</p>' if band_note else "")

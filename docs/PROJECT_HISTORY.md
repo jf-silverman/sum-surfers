@@ -7756,3 +7756,18 @@ never beat all history with equal weights. MAE 6.641 for base; last-28 7.468
 60 6.827, 120 6.751. On the autumn origins alone the best was half-life 60 at
 −0.024 (p 0.89). 11-23 was a day where recent weeks happened to fit; not
 adopted.
+
+## 2026-11-28 — The nightly run waits for power and internet
+
+Three of six nightly runs (11-23, 11-25, 11-26) woke with no internet, the
+laptop packed away, and every online step failed, so no forecasts exist for
+11-26 or 11-27. 11-25 itself has no counts at all: Surfline answers "Recording
+not found" for every clip that day. The pipeline now starts only on mains power
+with the network up (off power the laptop is most likely packed away), waiting
+until late evening and then skipping quietly, and each online step waits a few
+minutes for the network. Counts for a skipped day are backfilled by the next
+run, since clips stay available for several days.
+A skipped night leaves a marker that the next evening email reports in one
+line ("The Wed Nov 25 run was skipped (on battery, network down at the
+deadline)…"). The email's two band-check warnings were also cut to one short
+sentence each (Joel: too long).

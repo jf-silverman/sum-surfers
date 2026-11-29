@@ -82,13 +82,79 @@ run_step() {
     return 0
 }
 
+# ── Power and network (added 2026-11-28) ─────────────────────────────────────
+# On 11-23, 11-25 and 11-26 the run woke with no internet (the Mac was packed
+# in a bag or away from home) and every online step failed with "nodename nor
+# servname", the failure email included. Two guards:
+#   1. Start only on AC power with the network up. Off power the Mac is most
+#      likely packed away, so the run waits, checking every GATE_POLL_SEC, and
+#      gives up quietly at GATE_DEADLINE. While the Mac sleeps the wait is
+#      paused, so a Mac opened and plugged in later that evening still runs.
+#   2. Before each online step, wait up to NETWORK_STEP_WAIT_SEC for the
+#      network, so a short Wi-Fi drop mid-run does not fail every later step.
+# PIPELINE_SKIP_GATE=1 skips guard 1 (a deliberate manual run on battery).
+GATE_POLL_SEC=120
+GATE_DEADLINE="23:30"
+NETWORK_STEP_WAIT_SEC=600
+ONLINE_CHECK_URLS=("https://api.weather.gov" "https://services.surfline.com" "https://api.open-meteo.com")
+
+on_ac_power() { pmset -g batt 2>/dev/null | head -1 | grep -q "AC Power"; }
+
+network_up() {
+    # Any HTTP answer counts (Surfline's Cloudflare may answer 403); a DNS or
+    # connection failure does not.
+    local u
+    for u in "${ONLINE_CHECK_URLS[@]}"; do
+        curl -s -o /dev/null --max-time 10 -I "$u" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+wait_for_network() {
+    local waited=0
+    until network_up; do
+        if (( waited >= NETWORK_STEP_WAIT_SEC )); then
+            log "WARNING: still no network after ${NETWORK_STEP_WAIT_SEC}s — running the step anyway."
+            return 0
+        fi
+        (( waited == 0 )) && log "No network — waiting up to ${NETWORK_STEP_WAIT_SEC}s..."
+        sleep 30; waited=$((waited + 30))
+    done
+    (( waited > 0 )) && log "Network back after ${waited}s."
+    return 0
+}
+
+# run_step for a step that needs the internet.
+run_online_step() { wait_for_network; run_step "$@"; }
+
 log "=== Local pipeline starting ==="
+
+if [[ "${PIPELINE_SKIP_GATE:-0}" != "1" ]]; then
+    gate_deadline=$(date -j -f "%Y-%m-%d %H:%M" "$(date +%Y-%m-%d) ${GATE_DEADLINE}" +%s)
+    announced=0
+    until on_ac_power && network_up; do
+        state="$(on_ac_power && echo 'on AC power' || echo 'on battery'), network $(network_up && echo up || echo down)"
+        if (( $(date +%s) >= gate_deadline )); then
+            log "=== Skipped: ${state} at the ${GATE_DEADLINE} deadline; the Mac is likely packed away. Clips are kept 5 days on Surfline's side, so tomorrow's run backfills the counts. ==="
+            # Read by the next evening email (email_daily_report.skipped_run_note),
+            # removed once that email has gone out.
+            echo "$(date '+%Y-%m-%d')|${state}" > "$PROJECT_ROOT/data/.last_skipped_run"
+            exit 0
+        fi
+        if (( announced == 0 )); then
+            log "Waiting for AC power and network (${state}); checking every $((GATE_POLL_SEC / 60)) min until ${GATE_DEADLINE}."
+            announced=1
+        fi
+        sleep "$GATE_POLL_SEC"
+    done
+    (( announced == 1 )) && log "AC power and network OK — starting."
+fi
 
 cd "$PROJECT_ROOT"
 
 # ── Step 1: Download clips ────────────────────────────────────────────────────
 log "Step 1/10 — Downloading Surfline clips..."
-run_step "Step 1 (download clips)" "$PYTHON" code/get_clips.py
+run_online_step "Step 1 (download clips)" "$PYTHON" code/get_clips.py
 log "Step 1 done."
 
 # ── Step 2: Extract crop frames ───────────────────────────────────────────────
@@ -102,7 +168,7 @@ log "Step 2 done."
 # they improve the hourly estimate; nothing downstream reads them yet, and a
 # failure here never affects the hourly count or the forecast.
 log "Step 2b — Sub-hourly frame sets..."
-run_step "Step 2b (sub-hourly frames)" "$PYTHON" code/get_subhourly_frames.py
+run_online_step "Step 2b (sub-hourly frames)" "$PYTHON" code/get_subhourly_frames.py
 log "Step 2b done."
 
 # ── Step 3: Check local clips storage ────────────────────────────────────────
@@ -131,7 +197,7 @@ log "Step 4b done."
 
 # ── Step 5: Pull Surfline predictors (weather/rating/tide/swell) for Jack's ──
 log "Step 5/10 — Pulling Surfline predictors for Jack's..."
-run_step "Step 5 (surf predictors)" "$PYTHON" code/get_surf_predictors.py
+run_online_step "Step 5 (surf predictors)" "$PYTHON" code/get_surf_predictors.py
 log "Step 5 done."
 
 # ── Step 5b: Surfline's written forecast (headline + discussion) ─────────────
@@ -139,7 +205,7 @@ log "Step 5 done."
 # days into data/predictor_vars/surfline_discussion.csv, no token. No history
 # exists, so every night's snapshot is kept. Not a model input yet.
 log "Step 5b — Fetching Surfline's forecast discussion..."
-run_step "Step 5b (Surfline discussion)" "$PYTHON" code/fetch_surfline_discussion.py
+run_online_step "Step 5b (Surfline discussion)" "$PYTHON" code/fetch_surfline_discussion.py
 log "Step 5b done."
 
 # ── Step 6: Backfill real observed weather (Open-Meteo archive) ──────────────
@@ -150,7 +216,7 @@ log "Step 5b done."
 # 2026-08-28 while 161 new quality_ok rows piled up unused. Never fail the
 # pipeline over it — the detection data above is the irreplaceable part.
 log "Step 6/10 — Backfilling real observed weather (Open-Meteo)..."
-run_step "Step 6 (Open-Meteo backfill)" "$PYTHON" code/backfill_openmeteo_weather.py
+run_online_step "Step 6 (Open-Meteo backfill)" "$PYTHON" code/backfill_openmeteo_weather.py
 log "Step 6 done."
 
 # ── Step 6b: Non-tidal tide residual (NOAA, Monterey) ────────────────────────
@@ -159,7 +225,7 @@ log "Step 6 done."
 # preliminary data gets revised. If it fails, the forecast carries the last
 # stored day forward, the same rule it uses for days 2-7.
 log "Step 6b — Fetching the NOAA tide residual..."
-run_step "Step 6b (tide residual)" "$PYTHON" code/backfill_tide_residual.py
+run_online_step "Step 6b (tide residual)" "$PYTHON" code/backfill_tide_residual.py
 log "Step 6b done."
 
 # ── Step 6c: NWS alerts (High Surf / Wind / Flood warnings) ───────────────────
@@ -168,7 +234,7 @@ log "Step 6b done."
 # forecast chart and the email flag tomorrow's warnings; the model does not use
 # them yet. Must run before step 9.
 log "Step 6c — Fetching NWS alerts..."
-run_step "Step 6c (NWS alerts)" "$PYTHON" code/fetch_nws_alerts.py
+run_online_step "Step 6c (NWS alerts)" "$PYTHON" code/fetch_nws_alerts.py
 log "Step 6c done."
 
 # ── Step 6d: Forecast rain (Open-Meteo + NWS gridpoint) ─────────────────────
@@ -177,7 +243,7 @@ log "Step 6c done."
 # week of Open-Meteo's forecast archive for training rows. Not a model input
 # yet: too few rainy counted days (December item 3d).
 log "Step 6d — Fetching forecast rain..."
-run_step "Step 6d (rain forecast)" "$PYTHON" code/fetch_rain_forecast.py
+run_online_step "Step 6d (rain forecast)" "$PYTHON" code/fetch_rain_forecast.py
 log "Step 6d done."
 
 # ── Step 7: Rebuild the model's training table ───────────────────────────────
@@ -203,7 +269,7 @@ log "Step 8/10 — Local success timestamp recorded: $(cat "$LAST_SUCCESS_FILE")
 # detections that were written minutes earlier rather than last night's.
 # Non-fatal: the chart is regenerable, the clip/detection data above is not.
 log "Step 9/10 — Building daily prediction chart..."
-run_step "Step 9 (daily chart)" bash "$PROJECT_ROOT/code/daily_chart.sh" \
+run_online_step "Step 9 (daily chart)" bash "$PROJECT_ROOT/code/daily_chart.sh" \
     >> "$PROJECT_ROOT/data/daily_chart.log" 2>&1
 log "Step 9 done."
 
@@ -213,8 +279,11 @@ log "Step 9 done."
 # email reads the record written on a previous run, so the report always
 # compares the day against what was predicted before it happened.
 log "Step 10/10 — Emailing the forecast-vs-actual report..."
-run_step "Step 10 (evening report)" "$PYTHON" code/email_daily_report.py
+run_online_step "Step 10 (evening report)" "$PYTHON" code/email_daily_report.py
 log "Step 10 done."
+if [[ " ${FAILED_STEPS[*]-} " != *"Step 10"* ]]; then
+    rm -f "$PROJECT_ROOT/data/.last_skipped_run"   # reported in tonight's email
+fi
 
 # ── Notify only on failure ───────────────────────────────────────────────────
 # The only two things worth an email are a failed pipeline and storage over the
@@ -223,6 +292,7 @@ log "Step 10 done."
 if [[ ${#FAILED_STEPS[@]} -gt 0 ]]; then
     log "=== Local pipeline finished with ${#FAILED_STEPS[@]} failed step(s) ==="
     FAILURE_LIST=$(printf '  - %s\n' "${FAILED_STEPS[@]}")
+    wait_for_network
     "$PYTHON" code/send_email.py \
         --subject "sum-surfers pipeline: ${#FAILED_STEPS[@]} step(s) failed $(date '+%Y-%m-%d')" \
         --body "The nightly pipeline finished with failures:
