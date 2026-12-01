@@ -131,7 +131,7 @@ In a single frame it counts about 7% low: about 6% low with fewer than 10 surfer
 
 ### The forecast
 
-**The night before, it typically misses by about 5 surfers in an hour.** Over 417 scored hours, the average miss was 5.6 surfers, and 58% of hours were within 5. The 80% likely range held the actual count 80% of the time. A forecast a week out is a little worse.
+**The night before, it typically misses by about 5 surfers in an hour.** Over 770 scored hours (65 days), the average miss was 5.3 surfers, and 61% of hours were within 5. The 75% likely range held the actual count 72% of the time. A forecast a week out is a little worse (an average miss of 6.2).
 
 ![How often the forecast lands within N surfers](docs/images/forecast_within_n.png)
 
@@ -139,7 +139,7 @@ In a single frame it counts about 7% low: about 6% low with fewer than 10 surfer
 
 *Above is the most recently scored day (rebuilt each night): the blue line is what was forecast the evening before, the coral line is what the object detector counted, and the dashed green line is the tide.*
 
-**Recent improvements (October 2026).** The likely range now handles quiet hours better, using a model that first asks whether anyone will be out at all. The forecast also corrects itself each night against its own scored record. Both started on October 21 and 22, so the numbers above include only a day or two of them. Details are in [how it works](docs/HOW_IT_WORKS.md#forecast-accuracy-and-calibration).
+**Recent improvements (fall 2026).** The likely range handles quiet hours better, using a model that first asks whether anyone will be out at all (October 21). The forecast corrects itself each night against its own scored record (October 22). Since November 23, the edges of the likely range are also recalibrated nightly, so each is missed about as often as intended. Details are in [how it works](docs/HOW_IT_WORKS.md#forecast-accuracy-and-calibration).
 
 ## Limits and missing data
 
