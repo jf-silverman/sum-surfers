@@ -107,9 +107,9 @@ Above about 3 feet the waves here usually stop breaking, and the stairs down the
 
 ![Average surfer count by month, weekday vs weekend](docs/images/weekend_by_month.png)
 
-**Crowds thin and empty hours climb into winter.** Four calendar months have never been recorded yet, and the winter 2025 counts came from an earlier version of the object detector.
+**When the tide is right, the crowd is steady through most of the year.** Counting only hours with the tide under 3 feet, a typical hour had 22 to 33 surfers from July to November 2026, with a dip in late 2025 (16 in November, 13 in December). What changes more is how often the tide cooperates: in October 2026 only 17% of daylight hours were that low, partly because this fall's extra foot of El Niño water kept the tide high. Four calendar months have not been recorded yet.
 
-![Typical count and share of empty hours, by month](docs/images/seasons.png)
+![Typical count at surfable tide, and how often the tide was surfable, by month](docs/images/seasons.png)
 
 ## How accurate is this tool?
 
