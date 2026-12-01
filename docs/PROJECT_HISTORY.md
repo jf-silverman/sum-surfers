@@ -7847,3 +7847,16 @@ Joel's decisions on the December checks:
 
 Tests: `tests/test_condition_corrections.py` and both modes of the shadow
 columns in `tests/test_forecast_records.py`; 163 pass.
+
+## 2026-12-01 — Between-hours looks: dense frames, a tracked count, and a month of whole clips
+
+So the frame tracker can follow surfers in the between-hours looks as it does
+in the hourly clip (their ten frames are 6 s apart, too far to follow anyone),
+`get_subhourly_frames.py` now also cuts seven crops at 0.5-4.5 s from each
+between-hours clip, and `detect_subhourly.py` writes `tracked_count` (surfers
+present at 2.5 s) to `subhourly_counts.csv`, recorded only; the file's older
+975 rows have it blank (backup `.bak-2026-12-01`). For December 2026 only, the
+whole one-minute clips are kept as a reference set for testing denser frame
+choices (about 14 MB each, ~10 GB for the month, skipped below 15 GB free); the
+first 8 sets on 12-01 worked end to end. In January: test on them, then decide
+whether to keep them on the backup drive. Tests in `tests/test_subhourly_dense.py`.

@@ -9,6 +9,12 @@ feature `tide_resid_dev_prior_ft` is still valid now that the correction is
 published (both read the same NOAA residual); item 4's main look at 90 dates
 (~12-29); item 3f once scrubbed truth exists.
 
+**December reference clips (from 2026-12-01).** Every between-hours clip in
+December is kept whole (`data/not_needed_in_repo/subhourly_clips_kept/`, about
+10 GB; keeping stops automatically after 12-31), and every set now also gets
+seven dense crops and a tracked count. In January: test denser frame choices
+on the kept clips, then decide whether they are worth keeping on the backup drive.
+
 Written 2026-11-01. Everything parked with "recheck later" in the project
 documents that comes due around the start of December, with the baseline to
 compare against and how to rerun it. Scripts marked *(local)* are kept out of

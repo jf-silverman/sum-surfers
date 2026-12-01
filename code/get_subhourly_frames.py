@@ -61,21 +61,60 @@ SUB_CLIP_SEC = 60
 FRAME_TIMES_SEC = [3.0 + 6 * i for i in range(10)]  # 3, 9, ..., 57 s
 SETTLE_MIN = 5  # don't request a clip that ended less than this long ago
 
+# Dense frames for the frame tracker (added 2026-12-01): seven crops spaced like
+# the hourly clip's (0.5-4.5 s), so each between-hours look can be tracked as
+# the hourly clip is (track_frames.py; detect_subhourly writes the tracked
+# count). The 6-s frames above are too far apart to follow a surfer. Cut for
+# sets from DENSE_FROM on; earlier sets' clips are gone.
+DENSE_TIMES_SEC = [0.5, 1.0, 1.5, 2.5, 3.5, 4.0, 4.5]
+DENSE_FROM = "2026-12-01"
+
+# Keep the whole one-minute clips for December 2026 only (Joel, 2026-12-01): a
+# month of reference clips to test denser frame choices on, about 10 GB, kept
+# under KEEP_DIR. Outside these dates, or with under MIN_FREE_GB free on the
+# disk, the clip is deleted after cutting as before. Decide in January whether
+# to move them to the backup drive.
+KEEP_CLIPS_FROM, KEEP_CLIPS_UNTIL = "2026-12-01", "2026-12-31"
+KEEP_DIR = ROOT / "data" / "not_needed_in_repo" / "subhourly_clips_kept"
+MIN_FREE_GB = 15
+
 
 def crop_names(start_dt):
     stem = f"sub{start_dt.strftime('%Y-%m-%d_%H-%M')}"
     return [f"{stem}_f{i:02d}.jpg" for i in range(len(FRAME_TIMES_SEC))]
 
 
-def cut_frames(clip, out_dir, names):
+def dense_names(start_dt):
+    """sub<date>_<HH-MM>_d05.jpg ... _d45.jpg (tenths of a second)."""
+    stem = f"sub{start_dt.strftime('%Y-%m-%d_%H-%M')}"
+    return [f"{stem}_d{round(t * 10):02d}.jpg" for t in DENSE_TIMES_SEC]
+
+
+def wants_dense(start_dt):
+    return start_dt.strftime("%Y-%m-%d") >= DENSE_FROM
+
+
+def keep_clip(start_dt, free_gb=None):
+    """Whether this set's clip is kept rather than deleted."""
+    day = start_dt.strftime("%Y-%m-%d")
+    if not (KEEP_CLIPS_FROM <= day <= KEEP_CLIPS_UNTIL):
+        return False
+    if free_gb is None:
+        import shutil
+        free_gb = shutil.disk_usage(ROOT).free / 1e9
+    return free_gb >= MIN_FREE_GB
+
+
+def cut_frames(clip, out_dir, names, times=None):
     """One forward pass through the clip, cropping at each target time."""
+    times = FRAME_TIMES_SEC if times is None else times
     cap = cv2.VideoCapture(str(clip))
     if not cap.isOpened():
         raise RuntimeError(f"cannot open {clip}")
     fps = cap.get(cv2.CAP_PROP_FPS)
     if not fps:
         raise RuntimeError(f"no FPS for {clip}")
-    want = {int(t * fps): n for t, n in zip(FRAME_TIMES_SEC, names)}
+    want = {int(round(t * fps)): n for t, n in zip(times, names)}
     last = max(want)
     i, written = 0, 0
     while i <= last:
@@ -112,7 +151,7 @@ def main():
     args = a.parse_args()
     tz = pytz.timezone(gc.LOCATION["timezone"])
     now = datetime.now(tz)
-    done = failed = skipped = 0
+    done = failed = skipped = kept = 0
     for delta in range(min(args.days, gc.DAY_LOOKBACK_DAYS)):
         date = now.date() - timedelta(days=delta)
         _, last_light = gc.get_light_window(date, tz)
@@ -123,7 +162,8 @@ def main():
                 if start > last_light or start + timedelta(seconds=SUB_CLIP_SEC, minutes=SETTLE_MIN) > now:
                     continue
                 names = crop_names(start)
-                if all((day_crops / n).exists() for n in names):
+                dense = dense_names(start) if wants_dense(start) else []
+                if all((day_crops / n).exists() for n in names + dense):
                     skipped += 1
                     continue
                 day_crops.mkdir(parents=True, exist_ok=True)
@@ -135,8 +175,17 @@ def main():
                         gc.download_clip(s, s + SUB_CLIP_SEC * 1000, clip)
                         time_mod.sleep(max(gc.REQUEST_BASE_DELAY_SEC
                                            + random.uniform(0.0, gc.REQUEST_JITTER_SEC), 0.0))
-                    cut_frames(clip, day_crops, names)
-                    clip.unlink()
+                    if not all((day_crops / n).exists() for n in names):
+                        cut_frames(clip, day_crops, names)
+                    if dense:
+                        cut_frames(clip, day_crops, dense, DENSE_TIMES_SEC)
+                    if keep_clip(start):
+                        dest = KEEP_DIR / start.strftime("%Y-%m-%d") / clip.name
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        clip.replace(dest)
+                        kept += 1
+                    else:
+                        clip.unlink()
                     done += 1
                 except gc.AuthError as e:
                     print(f"⚠️ Auth failure, stopping: {e}")
@@ -145,7 +194,7 @@ def main():
                     failed += 1
                     print(f"⚠️ {start:%Y-%m-%d %H:%M}: {e}")
                     clip.unlink(missing_ok=True)  # a bad download is retried next run
-    print(f"Sub-hourly frame sets: {done} new, {skipped} already done, {failed} failed")
+    print(f"Sub-hourly frame sets: {done} new ({kept} clips kept), {skipped} already done, {failed} failed")
 
 
 if __name__ == "__main__":
