@@ -7771,3 +7771,56 @@ A skipped night leaves a marker that the next evening email reports in one
 line ("The Wed Nov 25 run was skipped (on battery, network down at the
 deadline)…"). The email's two band-check warnings were also cut to one short
 sentence each (Joel: too long).
+
+## 2026-11-30 — December checks run on data through 11-30
+
+Every item in `docs/december_2026_checks.md`, rerun with November in (16
+rolling origins, 5-day blocks, Poisson GBT unless noted; base MAE 6.578).
+
+- **1. Kelvin correction (shadow).** Gate on for all 26 scored days from 11-02
+  (prior-day residual 0.95–1.61 ft). Live, the shadow forecast beat the
+  published one: MAE 3.88 vs 5.06 over 275 hours (bias −0.23 vs +1.79), better
+  on 19 of 26 days, Wilcoxon p 0.002; 7.54 vs 9.70 on hours forecast 5+.
+  Backtest (`test_october_tide.py`): gated −0.318 (p 0.057). 11-02, which put it
+  in shadow, remains its worst day (9.0 vs 3.6).
+- **2. `tide_resid_dev_prior_ft`.** Per-window delta +0.058, better in 12 of 16;
+  the 10-06 to 10-10 window (+1.79) is still the whole cost. November windows
+  were all better (−0.18, −0.11, −0.27); the 10-09 pattern did not repeat.
+- **3. Three-look count.** 411 hours, 38 days: 1.36x the hourly count (+7.7 at
+  30+). Leave-one-day-out against the three-look count: trained on it 4.70,
+  current model x ratio 4.93, current 5.16; better on 25 of 38 days. No longer
+  only a level shift; whole-hour hand counts still do not exist.
+- **3c.** Tide against an energy-dependent line (pre-registered: +0.5 ft per
+  doubling of nearshore energy) −0.016 (p 0.89); pent-up demand (days since a
+  good session, previous two days' best rating) +0.115 (p 0.19). Day-shuffled
+  placebo −0.098 to +0.137: neither beats noise.
+- **3d.** Rain and NWS rerun: 8 rainy counted days (mean 4.5 vs 14.6 dry), 9
+  warned days; no arm moved (rain both −0.014, NWS +0.034). POOR with 14+ mph
+  wind: 28 training hours (mean 0.8); as a feature the trees never used it.
+  Live, 15 such hours on 3 days were forecast 3.7 and came in at 0.8.
+- **3e.** Daylight left and low-tide-to-last-light: MAE −0.003 (p 0.96); peak
+  hour within 1 h on 67% of test days against 62%.
+- **4. Top-end hinge (interim, 60 dates).** Hinge at 20 beats the affine on 40
+  of 60 dates, Wilcoxon p 0.015 (lead 1: 36/58, p 0.025). The interim needed
+  p < 0.01, so the main look at 90 dates (~12-29) stands. These dates still
+  span the 10-26 count change.
+- **5. Year.** +0.033 (better 1/16), inside the placebo range. Inert.
+- **6. Lead coverage.** Week forecasts of the current band: 75–80% at every
+  lead (target 75%); `calibrate_lead_bands.py` now asks for no widening
+  (factors 1.00–1.005). Split: 91–96% when the lower edge is 0, 50–56% when it
+  is above 0, the busy-hour shortfall the 11-23 edge calibration targets
+  (lower x1.71 tonight).
+- **7. Holidays, on fresh days only** (Veterans Day, Thanksgiving to Sunday):
+  with the holiday and long-weekend features the forecast was worse (MAE 6.11
+  vs 5.03, better on 1 of 5 days). Thanksgiving's Surfline conditions, lost
+  when that night's run was offline, were backfilled with the token first.
+- **Operations.** Token expired 11-30 (predicted 11-29) and was replaced the
+  same night; no Cloudflare blocks on any nightly run in November (the only
+  two 403s came from a manual run on 11-21, retried fine).
+- **Waiting on labels:** hand counts (220 frames, 16 days; nine review days
+  unscored), standing set (209 standing boxes from 36 clips on 7 days in
+  batches 06–08; batches 05 and 09 unlabelled), tracked count (needs scrubbed
+  truth), and `build_stratified_splits.py` still refuses the `Birds` label.
+
+Scripts: `analysis/december_checks/test_new_features.py` and
+`test_new_holidays.py` (local), plus the existing tests named in the checklist.
