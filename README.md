@@ -97,6 +97,8 @@ The same forecast run out a week, with each hour's crowd level from 1 (near-empt
 
 ![Typical surfer count by tide height](docs/images/tide_vs_count.png)
 
+Above about 3 feet the waves here usually stop breaking, and the stairs down the cliff to the beach become hard to use, so that is where the crowd normally thins. This fall, El Niño sent about an extra foot of water up the coast that the tide charts don't include, so the crowd dropped off at tides about a foot lower than usual.
+
 **At low tide, weekends are busier all day.** Between 8am and 5pm, a typical weekend hour has 37 surfers out, against 24 on a weekday. Each cell is the typical count for that hour and day, using only hours with the tide below 3 feet, so the tide doesn't hide the weekly pattern.
 
 ![Typical surfers in the water, by hour and day of week](docs/images/when_to_go.png)
