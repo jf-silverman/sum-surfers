@@ -1,5 +1,14 @@
 # Early December 2026 Checks
 
+**Run 2026-11-30 on data through 11-30; results in PROJECT_HISTORY (2026-11-30).
+Decided 2026-12-01 (Joel):** item 1 adopted (the Kelvin correction is the
+published forecast); the POOR + 14 mph wind scale-down from 3d adopted
+(`code/condition_corrections.py`); item 5 dropped (year stays out of the
+model). **Still open for the end of December:** item 2, whether the residual
+feature `tide_resid_dev_prior_ft` is still valid now that the correction is
+published (both read the same NOAA residual); item 4's main look at 90 dates
+(~12-29); item 3f once scrubbed truth exists.
+
 Written 2026-11-01. Everything parked with "recheck later" in the project
 documents that comes due around the start of December, with the baseline to
 compare against and how to rerun it. Scripts marked *(local)* are kept out of

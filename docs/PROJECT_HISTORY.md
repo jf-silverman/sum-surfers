@@ -7824,3 +7824,26 @@ rolling origins, 5-day blocks, Poisson GBT unless noted; base MAE 6.578).
 
 Scripts: `analysis/december_checks/test_new_features.py` and
 `test_new_holidays.py` (local), plus the existing tests named in the checklist.
+
+## 2026-12-01 — Kelvin correction published; POOR + strong wind scaled down; year dropped
+
+Joel's decisions on the December checks:
+- **Kelvin-wave tide correction published.** `PUBLISH_TIDE_CORRECTION` in
+  `fit_surfer_count_model.py`: the forecast now trains and predicts on the
+  corrected tide whenever the 0.75 ft gate is on, and the uncorrected median is
+  saved as the shadow (`shadow_uncorrected_predicted`); the corrected columns
+  now equal `predicted`. The email's reconstruction path uses the same tide. A
+  test forecast for 12-02 (correction 1.35 ft): afternoon peak 17.7 published
+  against 23.3 uncorrected.
+- **POOR + 14 mph wind.** `code/condition_corrections.py` scales the median and
+  both band edges by actual/forecast for such hours in the last 120 scored days
+  (0.21 from 15 hours on 3 days), only ever down, only with 10 hours on 3 days,
+  fitted on `predicted_before_condition`. The crowd level is read after the
+  scale-down.
+- **Year** stays out of the model.
+- **To check at the end of December:** whether the residual feature
+  `tide_resid_dev_prior_ft` still earns its place now that the correction it
+  shares data with is published.
+
+Tests: `tests/test_condition_corrections.py` and both modes of the shadow
+columns in `tests/test_forecast_records.py`; 163 pass.

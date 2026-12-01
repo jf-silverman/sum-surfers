@@ -513,18 +513,31 @@ forward to days 2-7; training uses the same rule. In backtests it costs +0.19
 in mean miss, almost all in one window at the peak of the October 2026 event,
 and it was added deliberately for a recheck after a few more months.
 
-**Kelvin-wave tide correction (adopted 2026-11-01, shadow from 2026-11-02).**
-When the previous observed day's mean residual (raw, not detrended) is above
-0.75 ft, a corrected tide is Surfline's tide plus that residual
-(`tide_correction_ft`). It was briefly the model's tide input, and on its
-first full day, 2026-11-02, it doubled the miss: average miss 11.5 surfers
-with it against 5.9 without, because the crowd came for the low tide on
-Surfline's chart while the model saw the water a foot higher. The published
-forecast is back on Surfline's tide. While the gate is on, each nightly run
-also fits a median model on the corrected tide and saves its forecast beside
-the published one (`shadow_tide_corr_predicted`), so the early-December review
-can score both on the same days. The week chart's yellow outline still marks
-hours that stay under 3 ft even with the correction.
+**Kelvin-wave tide correction (published from 2026-12-01).** When the
+previous observed day's mean residual (raw, not detrended) is above 0.75 ft,
+the model's tide input is Surfline's tide plus that residual
+(`tide_correction_ft`), in training and in the forecast. It was first adopted
+on 2026-11-01, and on its first full day, 11-02, it doubled the miss (11.5
+surfers against 5.9), so it spent November in shadow: the published forecast
+used Surfline's tide while each night also saved the corrected forecast beside
+it. The gate was on for every November day (residuals 0.95 to 1.61 ft), and on
+those 26 scored days the corrected forecast missed by 3.88 surfers against
+5.06 for the published one, better on 19 days (p 0.002), and 7.54 against 9.70
+on hours forecast at 5 or more. It became the published forecast on 12-01. The
+roles have swapped: the uncorrected forecast is now the one saved alongside
+(`shadow_uncorrected_predicted`), so the comparison keeps running. The week
+chart's yellow outline still marks hours that stay under 3 ft even with the
+correction.
+
+**Rough, windy hours scaled down (from 2026-12-01).** Hours rated POOR or
+worse by Surfline with 14+ mph of wind are close to empty (0.8 surfers on
+average over 28 counted hours) but too rare for the model to learn, so it
+forecast them like ordinary poor hours. `code/condition_corrections.py`
+scales such hours' forecast and range down by the ratio seen in the scored
+record: actual over forecast for those hours in the last 120 days, only ever
+below 1, and only once 10 such hours on 3 days exist. On 12-01 that is 0.21,
+from 15 hours on 3 days forecast at 3.7 that came in at 0.8. It is fitted on
+the forecast before the scale-down (`predicted_before_condition`).
 
 **Official weather warnings (from 2026-11-14).** Each night
 `code/fetch_nws_alerts.py` records National Weather Service alerts for Jack's

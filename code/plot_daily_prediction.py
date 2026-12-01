@@ -59,9 +59,10 @@ import fetch_nws_alerts as nws  # noqa: E402 — needed for get_light_window() (
 import get_surf_predictors as sp  # noqa: E402
 import detect_surfers as ds  # noqa: E402
 import band_calibration as bc  # noqa: E402
+import condition_corrections as cc  # noqa: E402
 from fit_surfer_count_model import (  # noqa: E402
     load_and_prepare, fit_quantile_model_robust, fit_hurdle_band, split_by_day,
-    BAND_LOWER_Q, BAND_UPPER_Q,
+    BAND_LOWER_Q, BAND_UPPER_Q, PUBLISH_TIDE_CORRECTION,
 )
 from predict_surf_count import (build_feature_row, add_tide_daylight_features,  # noqa: E402
                                 add_tide_residual_feature, MEAN_KWARGS)
@@ -432,7 +433,7 @@ def main():
         detection_date = today
     print(f"Forecast target date: {target_date} | Detection image date: {detection_date}")
 
-    X, y, df, numeric_cols = load_and_prepare()
+    X, y, df, numeric_cols = load_and_prepare(tide_correction=PUBLISH_TIDE_CORRECTION)
     weather_categories = set(df["weather_simple"].unique())
     train_mean = X[numeric_cols].mean()
     train_std = X[numeric_cols].std().replace(0, 1)
@@ -507,21 +508,22 @@ def main():
     check_forecast_sources(sp.LAST_MISSING_ENDPOINTS)
     local_tz = pytz.timezone(gc.LOCATION["timezone"])
 
-    # Shadow of the Kelvin-wave tide correction (2026-11-02). The published
-    # forecast uses the harmonic tide; while the 0.75 ft gate is on for any
-    # forecast hour, a median model is also fitted on the corrected training
-    # matrix and its forecast saved beside the published one, so the December
-    # review can score the two on the same days. Median only: MAE is the
-    # comparison, and the band is not in question.
+    # The Kelvin-wave tide correction's other side, scored alongside. From
+    # 2026-11-02 to 11-30 the published forecast used the harmonic tide and
+    # this fitted the corrected median; since 2026-12-01 the published forecast
+    # is corrected (PUBLISH_TIDE_CORRECTION) and this fits the UNcorrected one,
+    # so the comparison keeps running. Median only, and only while the 0.75 ft
+    # gate is on for some forecast hour (otherwise the two are identical).
     shadow = None
     if any(float(p.get("tide_correction_ft") or 0) > 0 for p in by_hour.values()):
-        Xc, yc, _dfc, _ = load_and_prepare(tide_correction=True)
+        Xc, yc, _dfc, _ = load_and_prepare(tide_correction=not PUBLISH_TIDE_CORRECTION)
         c_mean, c_std = Xc[numeric_cols].mean(), Xc[numeric_cols].std().replace(0, 1)
         Xc_std = Xc.copy()
         Xc_std[numeric_cols] = (Xc_std[numeric_cols] - c_mean) / c_std
         shadow = dict(model=fit_quantile_model_robust(Xc_std, yc, 0.50, allow_degenerate=True)[0],
                       mean=c_mean, std=c_std, columns=Xc_std.columns)
-        print("  Kelvin-wave correction is on: fitted the shadow (corrected) median.")
+        print(f"  Kelvin-wave gate is on: published forecast {'with' if PUBLISH_TIDE_CORRECTION else 'without'} "
+              f"the correction; fitted the shadow median {'without' if PUBLISH_TIDE_CORRECTION else 'with'} it.")
 
     recal = fit_point_recalibration()
     print(f"  Point recalibration: "
@@ -532,6 +534,10 @@ def main():
     edge_cal = bc.load_and_fit(FORECAST_LOG_PATH, datetime.now().date(), FAN_LEVELS[0], FAN_LEVELS[-1])
     print(f"  Band edge calibration: lower x{edge_cal['k_lower']:.2f}, upper x{edge_cal['k_upper']:.2f} "
           f"({edge_cal['reason']})")
+    # POOR rating with strong wind: near-empty hours the model cannot learn yet
+    # (condition_corrections.py, 2026-12-01).
+    poor_wind = cc.load_and_fit(FORECAST_LOG_PATH, datetime.now().date())
+    print(f"  POOR + {cc.WIND_MIN_MPH:g} mph wind correction: x{poor_wind['factor']:.2f} ({poor_wind['reason']})")
 
     def predict_for_hour(hk):
         """Runs the fitted quantile models for one by_hour key. Shared by the
@@ -543,7 +549,8 @@ def main():
         if predictors is None:
             return None
         feat_row = build_feature_row(hk, predictors, numeric_cols, weather_categories,
-                                      train_mean, train_std, X_std.columns)
+                                      train_mean, train_std, X_std.columns,
+                                      tide_correction=PUBLISH_TIDE_CORRECTION)
         # Force monotonicity (each level >= the previous) -- independently fit
         # quantile models have no built-in guarantee they won't cross.
         quantiles = {}
@@ -563,7 +570,7 @@ def main():
         if shadow is not None and float(predictors.get("tide_correction_ft") or 0) > 0:
             s_row = build_feature_row(hk, predictors, numeric_cols, weather_categories,
                                       shadow["mean"], shadow["std"], shadow["columns"],
-                                      tide_correction=True)
+                                      tide_correction=not PUBLISH_TIDE_CORRECTION)
             shadow_raw = max(0.0, float(shadow["model"].predict(s_row)[0]))
             # Not clamped into the published band: that band belongs to the
             # uncorrected model, and clamping pulled the shadow toward the
@@ -584,6 +591,14 @@ def main():
         # is complete on every day, so this normally reads zero — it is the
         # alarm, not the routine case.
         missing = [c for c in numeric_cols if pd.isna(feat_row.iloc[0].get(c, np.nan))]
+        # POOR + strong wind: scale the median and both edges down, then read
+        # the crowd level off the scaled quantiles so the level agrees.
+        point_before_condition = point
+        condition_factor = 1.0
+        if cc.applies(predictors.get("rating_value"), predictors.get("wind_speed_mph")):
+            condition_factor = poor_wind["factor"]
+            quantiles = {lv: v * condition_factor for lv, v in quantiles.items()}
+            point = quantiles[0.50]
         level, level_value = rating_from_quantiles(quantiles)
         # Crowd level above is read off the raw quantiles on purpose: its five
         # bands are equal fifths of history on that scale (crowd_rating.py).
@@ -619,6 +634,7 @@ def main():
                     raw_inputs=dict(predictors),
                     missing_predictors=missing, rare_inputs=rare,
                     lower_raw=lower_raw, upper_raw=upper_raw,
+                    point_before_condition=point_before_condition, condition_factor=condition_factor,
                     edge_k_lower=edge_cal["k_lower"] if point >= bc.BUSY_MIN else 1.0,
                     edge_k_upper=edge_cal["k_upper"] if point >= bc.BUSY_MIN else 1.0,
                     crowd_level=level, crowd_level_value=level_value,
@@ -1147,6 +1163,10 @@ def forecast_row(target_date, r):
         "upper_raw": round(r.get("upper_raw", q[FAN_LEVELS[-1]]), 2),
         "edge_k_lower": round(r.get("edge_k_lower", 1.0), 3),
         "edge_k_upper": round(r.get("edge_k_upper", 1.0), 3),
+        # The median before the POOR + strong-wind scale-down and the factor
+        # applied (condition_corrections.py, 2026-12-01); its fit reads this.
+        "predicted_before_condition": round(r.get("point_before_condition", r["point"]), 2),
+        "condition_factor": round(r.get("condition_factor", 1.0), 3),
         "weather_simple": r["weather_simple"],
         "tide_ft": round(r["tide_ft"], 2),
         "in_training_range": r["in_training_range"],
@@ -1174,8 +1194,20 @@ def forecast_row(target_date, r):
         # is off for the hour; recalibrated like the median but not clamped
         # into the published band, only kept at 0 or above.
         "tide_correction_ft": round(r.get("tide_correction_ft", 0.0), 4),
-        "shadow_tide_corr_predicted": round(r.get("shadow_point", r["point"]), 2),
-        "shadow_tide_corr_predicted_raw": round(r.get("shadow_point_raw", r.get("point_raw", r["point"])), 2),
+        # Since 2026-12-01 the published forecast IS the corrected one, so the
+        # corrected columns equal predicted / predicted_raw and the shadow is
+        # the uncorrected forecast, in its own columns. The column names keep
+        # one meaning each across the switch, so the scored record reads the
+        # same before and after it.
+        "shadow_tide_corr_predicted": round(r["point"] if PUBLISH_TIDE_CORRECTION
+                                            else r.get("shadow_point", r["point"]), 2),
+        "shadow_tide_corr_predicted_raw": round(r.get("point_raw", r["point"]) if PUBLISH_TIDE_CORRECTION
+                                                else r.get("shadow_point_raw", r.get("point_raw", r["point"])), 2),
+        "shadow_uncorrected_predicted": round(r.get("shadow_point", r["point"]) if PUBLISH_TIDE_CORRECTION
+                                              else r["point"], 2),
+        "shadow_uncorrected_predicted_raw": round(r.get("shadow_point_raw", r.get("point_raw", r["point"]))
+                                                  if PUBLISH_TIDE_CORRECTION else r.get("point_raw", r["point"]), 2),
+        "tide_correction_published": PUBLISH_TIDE_CORRECTION,
         # Every input this hour was built from, unscaled and as received
         # (Surfline and Open-Meteo values, wind and swell direction, the raw
         # weather condition, the derived tide features, the residual and the

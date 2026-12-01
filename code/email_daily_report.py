@@ -202,7 +202,7 @@ def reconstruct_forecast(target_date):
     """
     import fit_surfer_count_model as fit  # noqa: PLC0415
 
-    X, y, df, _numeric_cols = fit.load_and_prepare()
+    X, y, df, _numeric_cols = fit.load_and_prepare(tide_correction=fit.PUBLISH_TIDE_CORRECTION)
     mask = pd.to_datetime(df["date"]).dt.date < target_date
     if mask.sum() < 100:
         raise RuntimeError(f"Only {int(mask.sum())} rows before {target_date} — too few to refit.")

@@ -39,6 +39,15 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FEATURES_CSV = _PROJECT_ROOT / "data" / "training_features.csv"
 
 
+# Whether the PUBLISHED forecast uses the Kelvin-wave tide correction. In
+# shadow from 2026-11-02 (it doubled that day's miss); adopted 2026-12-01 after
+# a month of live scoring on every gated day (11-02 to 11-30, 275 hours): the
+# corrected forecast missed by 3.88 against 5.06 published, better on 19 of
+# 26 days, Wilcoxon p 0.002. plot_daily_prediction keeps the uncorrected
+# median as the shadow now, so the comparison continues.
+PUBLISH_TIDE_CORRECTION = True
+
+
 def load_and_prepare(tide_correction=False):
     df = pd.read_csv(FEATURES_CSV)
 

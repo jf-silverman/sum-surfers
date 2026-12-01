@@ -85,12 +85,27 @@ def test_shadow_columns_default_to_the_published_forecast():
     assert row["tide_correction_ft"] == 0.0
 
 
-def test_shadow_columns_carry_the_corrected_forecast():
+def test_shadow_columns_carry_the_corrected_forecast(monkeypatch):
+    """While in shadow (11-02 to 11-30) the shadow model was the corrected one."""
+    monkeypatch.setattr(pdp, "PUBLISH_TIDE_CORRECTION", False)
     r = {**hour_record({}), "tide_correction_ft": 1.381, "shadow_point": 4.2,
          "shadow_point_raw": 5.0}
     row = pdp.forecast_row(date(2026, 11, 3), r)
     assert (row["shadow_tide_corr_predicted"], row["shadow_tide_corr_predicted_raw"],
             row["tide_correction_ft"]) == (4.2, 5.0, 1.381)
+    assert row["shadow_uncorrected_predicted"] == round(r["point"], 2)
+
+
+def test_once_published_the_columns_keep_their_meaning(monkeypatch):
+    """From 2026-12-01 the published forecast is corrected: the corrected columns
+    equal it and the shadow (uncorrected) moves to its own columns."""
+    monkeypatch.setattr(pdp, "PUBLISH_TIDE_CORRECTION", True)
+    r = {**hour_record({}), "tide_correction_ft": 1.381, "shadow_point": 14.0,
+         "shadow_point_raw": 15.0}
+    row = pdp.forecast_row(date(2026, 12, 2), r)
+    assert row["shadow_tide_corr_predicted"] == round(r["point"], 2)
+    assert (row["shadow_uncorrected_predicted"], row["shadow_uncorrected_predicted_raw"]) == (14.0, 15.0)
+    assert row["tide_correction_published"] is True
 
 
 def test_record_without_raw_inputs_still_writes():
