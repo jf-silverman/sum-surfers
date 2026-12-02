@@ -31,6 +31,8 @@ import csv
 from datetime import datetime
 from pathlib import Path
 
+import time
+
 import requests
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -39,6 +41,8 @@ OUT_CSV = _PROJECT_ROOT / "data" / "predictor_vars" / "openmeteo_weather.csv"
 
 LATITUDE, LONGITUDE = 36.9577, -121.9688  # Pleasure Point, Santa Cruz (see get_clips.py)
 TIMEZONE = "America/Los_Angeles"
+
+RETRY_WAITS_SEC = [10, 30, 60]
 
 CSV_HEADER = [
     "date", "time_local", "filename",
@@ -55,9 +59,21 @@ def fetch_archive(start_date, end_date):
         "hourly": "temperature_2m,relative_humidity_2m,cloud_cover,weather_code,surface_pressure",
         "timezone": TIMEZONE,
     }
-    r = requests.get(url, params=params, timeout=30)
-    r.raise_for_status()
-    return r.json()["hourly"]
+    # Retried (2026-12-01, known_bugs F56): the archive server once answered
+    # with an empty body instead of JSON, failing step 6 on a single try;
+    # a minute later it answered normally.
+    last = None
+    for wait in RETRY_WAITS_SEC + [None]:
+        try:
+            r = requests.get(url, params=params, timeout=30)
+            r.raise_for_status()
+            return r.json()["hourly"]
+        except (requests.exceptions.RequestException, ValueError, KeyError) as e:
+            last = e
+            if wait is not None:
+                print(f"  Open-Meteo archive: {type(e).__name__}; retrying in {wait}s")
+                time.sleep(wait)
+    raise last
 
 
 def main():
