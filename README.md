@@ -107,9 +107,11 @@ Above about 3 feet the waves here usually stop breaking, and the stairs down the
 
 ![Average surfer count by month, weekday vs weekend](docs/images/weekend_by_month.png)
 
-**When the tide is right, the crowd is steady through most of the year.** Counting only hours with the tide under 3 feet, a typical hour had 22 to 33 surfers from July to November 2026, with a dip in late 2025 (16 in November, 13 in December). What changes more is how often the tide cooperates: in October 2026 only 17% of daylight hours were that low, partly because this fall's extra foot of El Niño water kept the tide high. Four calendar months have not been recorded yet.
+**When the tide is right, the crowd is steady through most of the year.** Counting only hours with the tide under 3 feet, a typical hour had 22 to 33 surfers from July to November 2026, much as in October 2025. What changes more is how much surfable tide each day offers: about 8 to 9 daylight hours a day in spring, but only about 2 in October and November 2026, against 3.4 to 4.2 a year earlier, because this fall's extra foot of El Niño water kept the tide high. If this El Niño follows the strongest past ones, that water lingers through winter, leaving about 3 to 4 surfable hours a day from December to January instead of 5 to 7. Four calendar months have not been recorded yet.
 
-![Typical count at surfable tide, and how often the tide was surfable, by month](docs/images/seasons.png)
+*Sources: tides and monthly sea level from [NOAA CO-OPS](https://tidesandcurrents.noaa.gov/stationhome.html?id=9413450) (Monterey, 9413450); the El Niño outlook from the [WMO](https://wmo.int/resources/publication-series/el-ninola-nina-updates/november-2026); how El Niño raises West Coast sea level from [NOAA](https://oceanservice.noaa.gov/news/may26/el-nino-flooding.html), [NOAA PMEL on 1997–98](https://nctr.pmel.noaa.gov/Sea_level_1997_98/sea_level_1997_98.html) and [Climate.gov](https://www.climate.gov/news-features/blogs/el-nino-means-even-floodier-future-coastal-horizon). The coming months are a scenario built from the 1982–83 and 1997–98 El Niños, not a forecast.*
+
+![Typical count at surfable tide, and daylight hours a day of surfable tide, by month for 2025, 2026 and the coming year](docs/images/seasons.png)
 
 ## How accurate is this tool?
 
