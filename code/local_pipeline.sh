@@ -130,7 +130,10 @@ run_online_step() { wait_for_network; run_step "$@"; }
 log "=== Local pipeline starting ==="
 
 if [[ "${PIPELINE_SKIP_GATE:-0}" != "1" ]]; then
-    gate_deadline=$(date -j -f "%Y-%m-%d %H:%M" "$(date +%Y-%m-%d) ${GATE_DEADLINE}" +%s)
+    # macOS date first (-j -f), GNU date as the fallback (-d), so the tests also
+    # run on GitHub's Linux runner (known_bugs F57).
+    gate_deadline=$(date -j -f "%Y-%m-%d %H:%M" "$(date +%Y-%m-%d) ${GATE_DEADLINE}" +%s 2>/dev/null \
+                    || date -d "$(date +%Y-%m-%d) ${GATE_DEADLINE}" +%s)
     announced=0
     until on_ac_power && network_up; do
         state="$(on_ac_power && echo 'on AC power' || echo 'on battery'), network $(network_up && echo up || echo down)"

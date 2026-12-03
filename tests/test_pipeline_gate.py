@@ -81,3 +81,8 @@ def test_a_skip_leaves_a_marker_the_next_email_reports(tmp_path):
     m.write_text("2026-11-25|on battery, network down\n")
     note = er.skipped_run_note(m)
     assert "Wed Nov 25 run was skipped (on battery, network down" in note and "forecast was not made" in note
+
+
+def test_deadline_works_with_gnu_date_too():
+    """F57: `date -j -f` is macOS only; CI runs on Linux. Both forms must be there."""
+    assert "date -j -f" in BLOCK and "date -d" in BLOCK
