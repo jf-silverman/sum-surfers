@@ -90,6 +90,9 @@ REQUEST_HEADERS = {
 }
 
 
+AUTH_EXIT_CODE = 3   # local_pipeline.sh reads this as 'Surfline token expired'
+
+
 class AuthError(RuntimeError):
     """Raised specifically for a 401 from the clip JSON API — distinguishes an
     expired/invalid SURFLINE_ACCESS_TOKEN from other (possibly transient) failures,
@@ -351,8 +354,12 @@ def main():
                 try:
                     download_clip(start_ms, end_ms, clip_file)
                 except AuthError as e:
+                    # One 401 means the token is dead for every clip; asking for
+                    # the rest only adds refused requests (14 on 2026-11-30).
                     auth_failures += 1
                     print(f"⚠️ Failed: {date_str} {time_str}: {e}")
+                    print("⚠️ Stopping: the Surfline access token is expired or invalid.")
+                    break
                 except Exception as e:
                     print(f"⚠️ Failed: {date_str} {time_str}: {e}")
                 # Single-attempt mode with pacing to reduce request bursts.
@@ -362,10 +369,16 @@ def main():
             # next clip ≥ 1 hour after previous
             next_target = clip_dt + timedelta(hours=1)
             clip_dt = find_nearest_clip_window(next_target, clip_times_pattern)
+        if auth_failures:
+            break
 
     if auth_failures > 0:
-        print(f"\n{auth_failures} clip download(s) failed due to an invalid/expired access token.")
+        print(f"\nClip downloads stopped: the Surfline access token is expired or invalid.")
         send_auth_failure_email(auth_failures)
+        # Exit AUTH_EXIT_CODE so the pipeline records step 1 as failed and its
+        # failure email names the token (2026-12-05, known_bugs F58). Until
+        # then this step reported success with every clip refused.
+        sys.exit(AUTH_EXIT_CODE)
 
 if __name__ == "__main__":
     main()

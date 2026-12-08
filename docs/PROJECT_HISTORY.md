@@ -7860,3 +7860,19 @@ whole one-minute clips are kept as a reference set for testing denser frame
 choices (about 14 MB each, ~10 GB for the month, skipped below 15 GB free); the
 first 8 sets on 12-01 worked end to end. In January: test on them, then decide
 whether to keep them on the backup drive. Tests in `tests/test_subhourly_dense.py`.
+
+## 2026-12-05 — An expired token now fails loudly
+
+On 11-30 the Surfline token expired and step 1 still reported success, so the
+failure email named only step 2b. `get_clips.py` now stops at the first 401
+and exits 3, and the pipeline's failure email says the token expired, to
+replace `SURFLINE_ACCESS_TOKEN` and rerun within the camera's five days
+(known_bugs F58).
+
+## 2026-12-07 — A plug-in reminder when the nightly run is stuck on battery
+
+On 12-07 the run waited from 20:30 to 22:34 on battery, with the network up,
+and said nothing until the laptop was plugged in. If it is still waiting after
+30 minutes and the network is up, it now emails one reminder to plug in,
+saying that at 23:30 the night is skipped and tomorrow's forecast is not made.
+Tests in `tests/test_pipeline_gate.py`.

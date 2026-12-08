@@ -77,7 +77,12 @@ run_step() {
     "$@" || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         log "WARNING: ${label} failed (exit ${rc}) — continuing."
-        FAILED_STEPS+=("${label} (exit ${rc})")
+        if [[ "$rc" -eq 3 ]]; then
+            # get_clips.AUTH_EXIT_CODE: the Surfline token was refused (F58).
+            FAILED_STEPS+=("${label} (exit 3): SURFLINE TOKEN EXPIRED — no clips downloaded. Replace SURFLINE_ACCESS_TOKEN in .env and rerun the pipeline within 5 days; the camera keeps clips that long.")
+        else
+            FAILED_STEPS+=("${label} (exit ${rc})")
+        fi
     fi
     return 0
 }
@@ -95,6 +100,9 @@ run_step() {
 # PIPELINE_SKIP_GATE=1 skips guard 1 (a deliberate manual run on battery).
 GATE_POLL_SEC=120
 GATE_DEADLINE="23:30"
+# Still waiting after this long and the network is up (so it is most likely on
+# battery at home): send one reminder email to plug in (Joel, 2026-12-07).
+GATE_REMIND_AFTER_SEC=1800
 NETWORK_STEP_WAIT_SEC=600
 ONLINE_CHECK_URLS=("https://api.weather.gov" "https://services.surfline.com" "https://api.open-meteo.com")
 
@@ -135,6 +143,8 @@ if [[ "${PIPELINE_SKIP_GATE:-0}" != "1" ]]; then
     gate_deadline=$(date -j -f "%Y-%m-%d %H:%M" "$(date +%Y-%m-%d) ${GATE_DEADLINE}" +%s 2>/dev/null \
                     || date -d "$(date +%Y-%m-%d) ${GATE_DEADLINE}" +%s)
     announced=0
+    reminded=0
+    gate_start=$(date +%s)
     until on_ac_power && network_up; do
         state="$(on_ac_power && echo 'on AC power' || echo 'on battery'), network $(network_up && echo up || echo down)"
         if (( $(date +%s) >= gate_deadline )); then
@@ -147,6 +157,17 @@ if [[ "${PIPELINE_SKIP_GATE:-0}" != "1" ]]; then
         if (( announced == 0 )); then
             log "Waiting for AC power and network (${state}); checking every $((GATE_POLL_SEC / 60)) min until ${GATE_DEADLINE}."
             announced=1
+        fi
+        if (( reminded == 0 && $(date +%s) - gate_start >= GATE_REMIND_AFTER_SEC )) && network_up; then
+            if "$PYTHON" "$PROJECT_ROOT/code/send_email.py" \
+                --subject "sum-surfers: plug in the laptop — tonight's run is waiting ($(date '+%a %b %-d'))" \
+                --body "Tonight's run has been waiting since $(date -r "$gate_start" '+%-I:%M %p' 2>/dev/null || date -d "@$gate_start" '+%-I:%M %p') (${state}).
+It starts as soon as the laptop is on mains power. If it is still on battery at ${GATE_DEADLINE}, tonight is skipped: the counts are backfilled tomorrow, but tomorrow's forecast is not made."; then
+                log "Sent the plug-in reminder (${state})."
+            else
+                log "WARNING: plug-in reminder email could not be sent."
+            fi
+            reminded=1
         fi
         sleep "$GATE_POLL_SEC"
     done

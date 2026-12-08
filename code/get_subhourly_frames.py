@@ -189,7 +189,7 @@ def main():
                     done += 1
                 except gc.AuthError as e:
                     print(f"⚠️ Auth failure, stopping: {e}")
-                    sys.exit(1)
+                    sys.exit(gc.AUTH_EXIT_CODE)
                 except Exception as e:
                     failed += 1
                     print(f"⚠️ {start:%Y-%m-%d %H:%M}: {e}")

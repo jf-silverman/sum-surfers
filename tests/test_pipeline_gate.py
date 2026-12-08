@@ -86,3 +86,27 @@ def test_a_skip_leaves_a_marker_the_next_email_reports(tmp_path):
 def test_deadline_works_with_gnu_date_too():
     """F57: `date -j -f` is macOS only; CI runs on Linux. Both forms must be there."""
     assert "date -j -f" in BLOCK and "date -d" in BLOCK
+
+
+def _run_remind(stubs):
+    src = ("set -euo pipefail\nlog() { echo \"LOG $*\"; }\nsleep() { :; }\nPYTHON=echo\n"
+           + BLOCK.replace('GATE_DEADLINE="23:30"', 'GATE_DEADLINE="23:59"')
+                  .replace("GATE_REMIND_AFTER_SEC=1800", "GATE_REMIND_AFTER_SEC=0"))
+    src = src.replace("\nlog \"=== Local pipeline starting ===\"", "\n" + stubs + "\nlog \"=== Local pipeline starting ===\"")
+    import tempfile
+    root = tempfile.mkdtemp()
+    return subprocess.run(["bash", "-c", src + "\necho REACHED_STEPS\n"], capture_output=True, text=True,
+                          env={"PATH": "/usr/bin:/bin", "PROJECT_ROOT": root}).stdout
+
+
+def test_on_battery_with_network_sends_one_plug_in_reminder():
+    """2026-12-07: the run waited two hours on battery with nothing said."""
+    out = _run_remind('n=0\non_ac_power() { n=$((n+1)); (( n > 6 )); }\nnetwork_up() { return 0; }')
+    assert out.count("send_email.py") == 1 and "plug in the laptop" in out
+    assert "Sent the plug-in reminder" in out and "REACHED_STEPS" in out
+
+
+def test_no_reminder_without_network():
+    out = _run_remind('n=0\non_ac_power() { n=$((n+1)); (( n > 6 )); }\n'
+                      'm=0\nnetwork_up() { m=$((m+1)); (( n > 6 )); }')
+    assert "send_email.py" not in out and "REACHED_STEPS" in out
