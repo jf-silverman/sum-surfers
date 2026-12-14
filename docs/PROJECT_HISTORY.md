@@ -7876,3 +7876,18 @@ and said nothing until the laptop was plugged in. If it is still waiting after
 30 minutes and the network is up, it now emails one reminder to plug in,
 saying that at 23:30 the night is skipped and tomorrow's forecast is not made.
 Tests in `tests/test_pipeline_gate.py`.
+
+## 2026-12-13/14 — Cloudflare block after a catch-up night; forecasts redone
+
+12-12 was skipped (on battery at 23:30, after the 21:00 plug-in reminder). On
+12-13 the run started at 22:24 when the laptop was plugged in and caught up two
+days of clips: 177 Surfline requests against about 93 on a normal night. From
+22:30 every Surfline forecast endpoint answered 403 (Cloudflare), so the run
+was stopped by hand at step 5 (counts for both days were in). A one-off script
+probed once at 00:35, found the block lifted, and reran steps 5-10. It finished
+after midnight, so its forecast was dated 12-15, not 12-14; that early 12-15
+forecast was removed so the 12-14 evening run makes a normal one, and the 12-14
+forecast was made at 08:19 on 12-14 and kept in the accuracy record (Joel: a
+morning forecast has little advantage over the night before). To look at:
+spreading a catch-up night's downloads out, since the doubled burst is the
+likely trigger.
