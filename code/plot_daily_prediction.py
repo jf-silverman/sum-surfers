@@ -422,13 +422,27 @@ def check_forecast_sources(missing):
           f"(within the {MAX_MISSING_SOURCES}-source allowance).")
 
 
+def run_date(env=None, now=None):
+    """The evening the forecast belongs to: PIPELINE_RUN_DATE (set by
+    local_pipeline.sh when the run starts) when present, else today. A run
+    that waits out a Surfline block past midnight then still forecasts the
+    next day of the evening it started, not the day after (2026-12-14: the
+    12-13 rerun finished at 00:32 and dated its forecast 12-15)."""
+    import os
+    v = (os.environ if env is None else env).get("PIPELINE_RUN_DATE", "")
+    try:
+        return datetime.strptime(v, "%Y-%m-%d").date()
+    except ValueError:
+        return (now or datetime.now()).date()
+
+
 def main():
     args = parse_args()
     if args.date:
         target_date = datetime.strptime(args.date, "%Y-%m-%d").date()
         detection_date = target_date
     else:
-        today = datetime.now().date()
+        today = run_date()
         target_date = today + timedelta(days=1)
         detection_date = today
     print(f"Forecast target date: {target_date} | Detection image date: {detection_date}")
@@ -882,7 +896,7 @@ def main():
     # The week outlook reuses the models already fitted above — it is a second
     # chart, not a second fit, and it costs no extra API requests either (the
     # single predictor fetch above already covers the whole horizon).
-    made_date = datetime.now().date()
+    made_date = run_date()
     week_start = target_date if args.date else made_date + timedelta(days=1)
     day_records = collect_week_records(week_start, by_hour, predict_for_hour, local_tz)
     week_result = generate_week_chart(made_date, day_records, len(df))

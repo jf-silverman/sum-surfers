@@ -328,11 +328,19 @@ def cloudflare_note(day=None, path=None):
     b = srl.blocks_on(day, path)
     if not b:
         return ""
-    kinds = ", ".join(f"{n} {k}" for k, n in sorted(b["by_kind"].items(), key=lambda kv: -kv[1]))
-    steps = ", ".join(sorted(b["by_script"]))
-    return (f"Cloudflare blocked {b['refused']} of {b['requests']} Surfline requests tonight "
-            f"({kinds}), {b['first']} to {b['last']}, in {steps}. Per-request detail is in "
-            f"data/logs/surfline_requests.csv.")
+    # By what was blocked (clips vs conditions) and why (2026-12-14): the two
+    # are blocked separately, and a clip block costs nothing that tomorrow's
+    # run cannot fetch, while a conditions block can cost the forecast.
+    targets = b.get("by_target") or {k: {"unrecorded": n} for k, n in b["by_kind"].items()}
+    parts = []
+    for t in ("conditions", "clips", "other"):
+        if t in targets:
+            n = sum(targets[t].values())
+            why = ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in sorted(targets[t].items(), key=lambda kv: -kv[1]))
+            parts.append(f"{t} {n} ({why})")
+    return (f"Surfline refused {b['refused']} of {b['requests']} requests tonight, "
+            f"{b['first']} to {b['last']}: {'; '.join(parts)}. "
+            f"Per-request detail is in data/logs/surfline_requests.csv.")
 
 
 def band_health_note():

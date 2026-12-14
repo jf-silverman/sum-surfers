@@ -190,6 +190,10 @@ def main():
                 except gc.AuthError as e:
                     print(f"⚠️ Auth failure, stopping: {e}")
                     sys.exit(gc.AUTH_EXIT_CODE)
+                except gc.ClipBlocked as e:
+                    clip.unlink(missing_ok=True)
+                    print(f"⚠️ Clip endpoint blocked ({e.reason}), stopping; tomorrow's run fills these in: {e}")
+                    sys.exit(gc.BLOCKED_EXIT_CODE)
                 except Exception as e:
                     failed += 1
                     print(f"⚠️ {start:%Y-%m-%d %H:%M}: {e}")

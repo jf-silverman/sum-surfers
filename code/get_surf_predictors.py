@@ -190,6 +190,12 @@ def fetch(path, params, headers=None, retries=3):
             # except clause, found the same day).
             last_exc = e
             status = getattr(getattr(e, "response", None), "status_code", None)
+            # Only a bot check is worth the long wait (2026-12-14): a 403 from
+            # Surfline's API itself (JSON) is refused the same way every time.
+            import surfline_access
+            reason = surfline_access.classify(getattr(e, "response", None))
+            if status == 403 and reason == "api_forbidden":
+                raise
             if status == 403 and forbidden_attempt < len(FORBIDDEN_BACKOFF_SEC):
                 # Does not consume a regular retry: a refused bot check and a
                 # flaky connection are different failures and should not share

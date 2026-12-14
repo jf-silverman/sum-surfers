@@ -7891,3 +7891,32 @@ forecast was made at 08:19 on 12-14 and kept in the accuracy record (Joel: a
 morning forecast has little advantage over the night before). To look at:
 spreading a catch-up night's downloads out, since the doubled burst is the
 likely trigger.
+
+## 2026-12-14 — Surfline refusals handled by reason; the forecast date pinned to the run
+
+The 12-13 block was not caused by the catch-up burst: the night's very first
+forecast request was refused, before any clip, while the camera endpoint
+answered all 48 clip requests; the catch-up night ran at the normal pace (peak
+29 requests a minute against 28) for twice as long. So instead of spreading
+downloads out, refusals are now handled by their cause. `surfline_access.py`
+classifies each response (token, Cloudflare challenge or block, an unmarked
+403, an API refusal, rate limit, missing, server, network) into the request
+log's new `reason` column, and a new step 5a probes one forecast endpoint
+before steps 5, 5b and 9: a bot check, rate limit or server trouble is waited
+out with a probe every 30 minutes for up to 4 hours (as the hand rescue did at
+00:35); a refusal waiting cannot fix skips those steps at once and says why in
+the failure email. `get_surf_predictors` stops backing off on an API (JSON)
+403. `local_pipeline.sh` exports `PIPELINE_RUN_DATE`, and the forecast and
+week records take their date from it, so a run that crosses midnight still
+forecasts the next day of the evening it started. Known bugs F59.
+
+**Clips and conditions handled apart (same day, Joel).** On 12-13 the
+conditions endpoints were blocked while the camera endpoint answered every
+clip, so the two are now waited for separately. A clip request refused by a
+bot check, rate limit, server trouble or no network raises
+`get_clips.ClipBlocked`; step 1 retries that clip every 30 minutes for up to
+60 minutes and then stops with exit 4, which the failure email names as a clip
+block (tomorrow's run backfills, since clips stay five days). The conditions
+are waited for longer (4 hours) because they are forward-only. The evening
+email's block line now splits refusals into conditions and clips, each with
+its reasons.

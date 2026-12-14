@@ -59,8 +59,11 @@ def test_blocks_summary_and_email_note(tmp_path):
         srl.record(kind, url + "wind", response(status, url + "wind"), path=log)
     b = srl.blocks_on(date.today(), log)
     assert b["refused"] == 2 and b["requests"] == 4 and b["by_kind"] == {"forecast": 2}
+    assert b["by_target"] == {"conditions": {"blocked unknown".replace(" ", "_"): 2}} or set(b["by_target"]) == {"conditions"}
     note = edr.cloudflare_note(date.today(), log)
-    assert note.startswith("Cloudflare blocked 2 of 4 Surfline requests tonight (2 forecast)")
+    # 2026-12-14: split by what was blocked (clips vs conditions) and why
+    assert note.startswith("Surfline refused 2 of 4 requests tonight") and "conditions 2 (" in note
+    assert "clips" not in note.split(":")[1]
 
 
 def test_quiet_night_has_no_note(tmp_path):
@@ -70,3 +73,13 @@ def test_quiet_night_has_no_note(tmp_path):
     assert srl.blocks_on(date.today(), log) is None
     assert edr.cloudflare_note(date.today(), log) == ""
     assert edr.cloudflare_note(date.today(), tmp_path / "absent.csv") == ""
+
+
+def test_clip_and_condition_blocks_are_reported_apart(tmp_path):
+    log = tmp_path / "log.csv"
+    base = "https://services.surfline.com/"
+    srl.record("forecast", base + "kbyg/spots/forecasts/tides", response(403, base + "kbyg/spots/forecasts/tides"), path=log)
+    srl.record("clip_json", base + "cameras/x/clip", response(403, base + "cameras/x/clip"), path=log)
+    srl.record("clip_json", base + "cameras/x/clip", response(403, base + "cameras/x/clip"), path=log)
+    note = edr.cloudflare_note(date.today(), log)
+    assert "conditions 1 (" in note and "clips 2 (" in note

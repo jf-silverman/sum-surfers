@@ -91,6 +91,34 @@ REQUEST_HEADERS = {
 
 
 AUTH_EXIT_CODE = 3   # local_pipeline.sh reads this as 'Surfline token expired'
+BLOCKED_EXIT_CODE = 4   # ... and this as 'clip downloads blocked' (2026-12-14)
+
+
+def wait_out_clip_block(start_ms, end_ms, clip_file):
+    """Retry one blocked clip as the probe until it downloads or the clips'
+    wait runs out. Returns surfline_access's exit code (0 = downloaded)."""
+    import surfline_access as sa
+
+    def probe():
+        try:
+            download_clip(start_ms, end_ms, clip_file)
+            return "ok", None
+        except ClipBlocked as e:
+            return e.reason, None
+        except AuthError:
+            return "auth", None
+        except Exception:  # noqa: BLE001 -- e.g. a missing recording: not a block
+            return "not_found", None
+    return sa.wait_until_open(probe, sa.MAX_WAIT_MIN["clips"], 30, what="Surfline clips")
+
+
+class ClipBlocked(RuntimeError):
+    """The clip endpoint refused for a reason worth waiting out (a bot check,
+    rate limit, server trouble or no network); `reason` from
+    surfline_access.classify (2026-12-14)."""
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
 
 
 class AuthError(RuntimeError):
@@ -138,13 +166,17 @@ def download_clip(start_ms, end_ms, out_path):
         resp = requests.post(clip_api_url(), headers=REQUEST_HEADERS, json=payload, timeout=REQUEST_TIMEOUT_SEC)
     except requests.RequestException as e:
         srl.record("clip_json", clip_api_url(), None)
-        raise RuntimeError(f"Transient network error requesting clip JSON: {type(e).__name__}: {e}") from e
+        raise ClipBlocked("network", f"Transient network error requesting clip JSON: {type(e).__name__}: {e}") from e
     srl.record("clip_json", clip_api_url(), resp)
 
     if resp.status_code != 200:
         body_preview = " ".join(resp.text.split())[:180]
         if resp.status_code == 401:
             raise AuthError(f"HTTP 401 from clip JSON API (SURFLINE_ACCESS_TOKEN expired/invalid). Body: {body_preview}")
+        import surfline_access
+        reason = surfline_access.classify(resp)
+        if reason in surfline_access.WAIT_REASONS:
+            raise ClipBlocked(reason, f"HTTP {resp.status_code} from clip JSON API ({reason}). Body: {body_preview}")
         transient = _is_transient_response(resp.status_code, resp.text)
         label = "TRANSIENT" if transient else "NON_TRANSIENT"
         raise RuntimeError(
@@ -325,6 +357,7 @@ def main():
     clip_times_pattern = generate_clip_start_times()
     local_tz = pytz.timezone(LOCATION["timezone"])
     auth_failures = 0
+    clips_blocked = False
     clip_duration_sec = resolve_clip_duration()
 
     for delta in range(0, DAY_LOOKBACK_DAYS):
@@ -360,6 +393,15 @@ def main():
                     print(f"⚠️ Failed: {date_str} {time_str}: {e}")
                     print("⚠️ Stopping: the Surfline access token is expired or invalid.")
                     break
+                except ClipBlocked as e:
+                    # The clip endpoint itself is blocked (not just one missing
+                    # recording): wait it out with this clip as the probe, then
+                    # carry on; past the clips' wait, stop and leave the rest
+                    # to tomorrow's run (clips stay five days).
+                    print(f"⚠️ {date_str} {time_str}: {e}")
+                    if wait_out_clip_block(start_ms, end_ms, clip_file) != 0:
+                        clips_blocked = True
+                        break
                 except Exception as e:
                     print(f"⚠️ Failed: {date_str} {time_str}: {e}")
                 # Single-attempt mode with pacing to reduce request bursts.
@@ -369,7 +411,7 @@ def main():
             # next clip ≥ 1 hour after previous
             next_target = clip_dt + timedelta(hours=1)
             clip_dt = find_nearest_clip_window(next_target, clip_times_pattern)
-        if auth_failures:
+        if auth_failures or clips_blocked:
             break
 
     if auth_failures > 0:
@@ -379,6 +421,10 @@ def main():
         # failure email names the token (2026-12-05, known_bugs F58). Until
         # then this step reported success with every clip refused.
         sys.exit(AUTH_EXIT_CODE)
+    if clips_blocked:
+        print("\nClip downloads stopped: Surfline is blocking the clip endpoint. "
+              "Tomorrow's run backfills these days (clips stay five days).")
+        sys.exit(BLOCKED_EXIT_CODE)
 
 if __name__ == "__main__":
     main()

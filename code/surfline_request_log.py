@@ -24,6 +24,7 @@ Written: `data/logs/surfline_requests.csv` (gitignored), columns
     cf_ray         Cloudflare's request id, for matching against anything they report
     elapsed_ms     request time
     attempt        retry number within the caller (1 = first try)
+    reason         why it was refused (surfline_access.classify), "ok" when it was not
 
 Logging must never break a request: every failure here is swallowed.
 """
@@ -36,8 +37,25 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 LOG_CSV = Path(__file__).resolve().parent.parent / "data" / "logs" / "surfline_requests.csv"
-HEADER = ["time_local", "script", "kind", "endpoint", "status", "cf_mitigated",
-          "cf_ray", "elapsed_ms", "attempt"]
+OLD_HEADER = ["time_local", "script", "kind", "endpoint", "status", "cf_mitigated",
+              "cf_ray", "elapsed_ms", "attempt"]
+# reason (2026-12-14): why a request was refused, from surfline_access.classify
+# (ok, auth, cloudflare_challenge, cloudflare_block, blocked_unknown,
+# api_forbidden, rate_limited, not_found, server_error, network, other).
+HEADER = OLD_HEADER + ["reason"]
+
+
+def _migrate(target):
+    """Add the reason column to a log written before 2026-12-14 (blank)."""
+    with open(target, newline="") as f:
+        rows = list(csv.reader(f))
+    if not rows or rows[0] != OLD_HEADER:
+        return
+    with open(target, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(HEADER)
+        for r in rows[1:]:
+            w.writerow(r + [""])
 
 
 def endpoint_of(url):
@@ -52,7 +70,14 @@ def record(kind, url, response=None, attempt=1, path=None):
         target = Path(path) if path else LOG_CSV
         target.parent.mkdir(parents=True, exist_ok=True)
         new = not target.exists()
+        if not new:
+            _migrate(target)
         headers = getattr(response, "headers", {}) or {}
+        try:
+            import surfline_access
+            reason = surfline_access.classify(response)
+        except Exception:  # noqa: BLE001 -- logging must never break a request
+            reason = ""
         elapsed = getattr(response, "elapsed", None)
         row = {
             "time_local": datetime.now().isoformat(timespec="seconds"),
@@ -64,6 +89,7 @@ def record(kind, url, response=None, attempt=1, path=None):
             "cf_ray": headers.get("cf-ray", ""),
             "elapsed_ms": int(elapsed.total_seconds() * 1000) if elapsed is not None else "",
             "attempt": attempt,
+            "reason": reason,
         }
         with open(target, "a", newline="") as f:
             w = csv.DictWriter(f, fieldnames=HEADER)
@@ -90,13 +116,21 @@ def blocks_on(day=None, path=None):
             rows = [r for r in csv.DictReader(f) if r["time_local"].startswith(day)]
     except Exception:
         return None
-    refused = [r for r in rows if r["status"] == "403"]
+    refused = [r for r in rows if r["status"] in ("403", "429")]
     if not refused:
         return None
-    by_kind, by_script = {}, {}
+    try:
+        import surfline_access
+        target_of = surfline_access.target_of
+    except Exception:  # noqa: BLE001
+        target_of = lambda k: k  # noqa: E731
+    by_kind, by_script, by_target = {}, {}, {}
     for r in refused:
         by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
         by_script[r["script"]] = by_script.get(r["script"], 0) + 1
+        t = by_target.setdefault(target_of(r["kind"]), {})
+        why = r.get("reason") or "unrecorded"
+        t[why] = t.get(why, 0) + 1
     return {"refused": len(refused), "requests": len(rows),
             "first": refused[0]["time_local"][11:], "last": refused[-1]["time_local"][11:],
-            "by_kind": by_kind, "by_script": by_script}
+            "by_kind": by_kind, "by_script": by_script, "by_target": by_target}

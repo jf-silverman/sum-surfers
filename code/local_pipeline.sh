@@ -77,7 +77,10 @@ run_step() {
     "$@" || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         log "WARNING: ${label} failed (exit ${rc}) — continuing."
-        if [[ "$rc" -eq 3 ]]; then
+        if [[ "$rc" -eq 4 && ( "$label" == "Step 1 "* || "$label" == "Step 2b "* ) ]]; then
+            # get_clips.BLOCKED_EXIT_CODE: Surfline blocked the clip endpoint (F59).
+            FAILED_STEPS+=("${label} (exit 4): SURFLINE IS BLOCKING CLIP DOWNLOADS (waited 60 min). Conditions and the forecast are handled separately; tomorrow's run backfills these clips, which Surfline keeps 5 days.")
+        elif [[ "$rc" -eq 3 ]]; then
             # get_clips.AUTH_EXIT_CODE: the Surfline token was refused (F58).
             FAILED_STEPS+=("${label} (exit 3): SURFLINE TOKEN EXPIRED — no clips downloaded. Replace SURFLINE_ACCESS_TOKEN in .env and rerun the pipeline within 5 days; the camera keeps clips that long.")
         else
@@ -136,6 +139,9 @@ wait_for_network() {
 run_online_step() { wait_for_network; run_step "$@"; }
 
 log "=== Local pipeline starting ==="
+# The evening this run belongs to, fixed now, so a run that waits past
+# midnight still forecasts the right day (plot_daily_prediction.run_date).
+export PIPELINE_RUN_DATE="$(date +%Y-%m-%d)"
 
 if [[ "${PIPELINE_SKIP_GATE:-0}" != "1" ]]; then
     # macOS date first (-j -f), GNU date as the fallback (-d), so the tests also
@@ -220,8 +226,30 @@ run_step "Step 4b (sub-hourly counts)" "$PYTHON" code/detect_subhourly.py
 log "Step 4b done."
 
 # ── Step 5: Pull Surfline predictors (weather/rating/tide/swell) for Jack's ──
+# ── Step 5a: Is Surfline answering forecast requests? ────────────────────────
+# Added 2026-12-14. One probe of a forecast endpoint before steps 5, 5b and 9.
+# If it is refused by a bot check, rate limit or server trouble, wait and
+# re-probe every 30 min (up to 4 h) instead of letting every endpoint retry for
+# minutes; for a refusal waiting cannot fix, carry straight on. Exit 4/5 marks
+# the forecast steps as skipped, with the reason, in the failure email.
+log "Step 5a — Checking Surfline's forecast endpoints..."
+FORECASTS_OPEN=1
+access_rc=0
+"$PYTHON" code/surfline_access.py --wait --max-wait-min 240 --interval-min 30 || access_rc=$?
+if [[ "$access_rc" -ne 0 ]]; then
+    FORECASTS_OPEN=0
+    case "$access_rc" in
+        3) why="Surfline refused the token" ;;
+        4) why="Surfline's conditions (forecast) endpoints still blocked after 4 h of re-probing; clip downloads are checked separately" ;;
+        *) why="Surfline refused the forecast probe for a reason waiting will not fix (see data/logs/surfline_requests.csv, column reason)" ;;
+    esac
+    log "WARNING: ${why} — skipping steps 5, 5b and 9."
+    FAILED_STEPS+=("Steps 5, 5b and 9 skipped: ${why}. Counts are in; tomorrow's forecast was not made.")
+fi
+log "Step 5a done."
+
 log "Step 5/10 — Pulling Surfline predictors for Jack's..."
-run_online_step "Step 5 (surf predictors)" "$PYTHON" code/get_surf_predictors.py
+[[ "$FORECASTS_OPEN" -eq 1 ]] && run_online_step "Step 5 (surf predictors)" "$PYTHON" code/get_surf_predictors.py
 log "Step 5 done."
 
 # ── Step 5b: Surfline's written forecast (headline + discussion) ─────────────
@@ -229,7 +257,7 @@ log "Step 5 done."
 # days into data/predictor_vars/surfline_discussion.csv, no token. No history
 # exists, so every night's snapshot is kept. Not a model input yet.
 log "Step 5b — Fetching Surfline's forecast discussion..."
-run_online_step "Step 5b (Surfline discussion)" "$PYTHON" code/fetch_surfline_discussion.py
+[[ "$FORECASTS_OPEN" -eq 1 ]] && run_online_step "Step 5b (Surfline discussion)" "$PYTHON" code/fetch_surfline_discussion.py
 log "Step 5b done."
 
 # ── Step 6: Backfill real observed weather (Open-Meteo archive) ──────────────
@@ -293,7 +321,7 @@ log "Step 8/10 — Local success timestamp recorded: $(cat "$LAST_SUCCESS_FILE")
 # detections that were written minutes earlier rather than last night's.
 # Non-fatal: the chart is regenerable, the clip/detection data above is not.
 log "Step 9/10 — Building daily prediction chart..."
-run_online_step "Step 9 (daily chart)" bash "$PROJECT_ROOT/code/daily_chart.sh" \
+[[ "$FORECASTS_OPEN" -eq 1 ]] && run_online_step "Step 9 (daily chart)" bash "$PROJECT_ROOT/code/daily_chart.sh" \
     >> "$PROJECT_ROOT/data/daily_chart.log" 2>&1
 log "Step 9 done."
 
