@@ -9,6 +9,18 @@ feature `tide_resid_dev_prior_ft` is still valid now that the correction is
 published (both read the same NOAA residual); item 4's main look at 90 dates
 (~12-29); item 3f once scrubbed truth exists.
 
+**End of December: a gradual Kelvin correction instead of the 0.75 ft switch
+(Joel, 2026-12-15).** The extra water at Monterey fell from 1.59 ft (12-01) to
+0.66-0.89 ft (12-05 to 12-14), right at the gate, so the correction has been
+flipping on and off day to day (on after 12-05, 12-06, 12-10, 12-11; off after
+12-07 to 12-09 and 12-13): 0.76 ft gets the full correction, 0.74 none. Test,
+forward in time on November and December against the live switch: (a) always
+add the prior day's residual, (b) ramp it in between about 0.5 and 1.0 ft,
+(c) the current 0.75 ft switch. Score on all hours and on days near the gate.
+Same review as item 2 (the residual feature), since both read the same NOAA
+residual. Also revisit the README's El Niño scenario, which assumed about
+1.1 ft for December and 1.4 ft for January; December is running near 0.8.
+
 **December reference clips (from 2026-12-01).** Every between-hours clip in
 December is kept whole (`data/not_needed_in_repo/subhourly_clips_kept/`, about
 10 GB; keeping stops automatically after 12-31), and every set now also gets
