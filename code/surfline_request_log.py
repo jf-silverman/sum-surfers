@@ -45,18 +45,6 @@ OLD_HEADER = ["time_local", "script", "kind", "endpoint", "status", "cf_mitigate
 HEADER = OLD_HEADER + ["reason"]
 
 
-def _migrate(target):
-    """Add the reason column to a log written before 2026-12-14 (blank)."""
-    with open(target, newline="") as f:
-        rows = list(csv.reader(f))
-    if not rows or rows[0] != OLD_HEADER:
-        return
-    with open(target, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(HEADER)
-        for r in rows[1:]:
-            w.writerow(r + [""])
-
 
 def endpoint_of(url):
     """The host and path of a URL, never its query string."""
@@ -70,8 +58,6 @@ def record(kind, url, response=None, attempt=1, path=None):
         target = Path(path) if path else LOG_CSV
         target.parent.mkdir(parents=True, exist_ok=True)
         new = not target.exists()
-        if not new:
-            _migrate(target)
         headers = getattr(response, "headers", {}) or {}
         try:
             import surfline_access

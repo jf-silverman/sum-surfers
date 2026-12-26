@@ -85,25 +85,6 @@ def find_sets():
             if all(i in v for i in range(N_FRAMES))}
 
 
-def migrate_header(path=None):
-    """Add the tracked_count column to a file written before 2026-12-01,
-    blank for its rows; the original is kept as .bak-2026-12-01."""
-    p = Path(path) if path else OUT_CSV
-    if not p.exists():
-        return
-    with open(p, newline="") as f:
-        rows = list(csv.reader(f))
-    if not rows or rows[0] != OLD_HEADER:
-        return
-    p.with_name(p.name + ".bak-2026-12-01").write_bytes(p.read_bytes())
-    with open(p, "w", newline="") as f:
-        w = csv.writer(f)
-        w.writerow(HEADER)
-        for r in rows[1:]:
-            w.writerow(r + [""])
-    print(f"Added tracked_count to {p.name} ({len(rows) - 1} rows, blank).")
-
-
 def dense_paths(day, hhmm):
     """The set's seven dense crops in time order, or None if any is missing."""
     stem = f"sub{day}_{hhmm.replace(':', '-')}"
@@ -112,7 +93,6 @@ def dense_paths(day, hhmm):
 
 
 def done_keys():
-    migrate_header()
     if not OUT_CSV.exists():
         return set()
     with open(OUT_CSV, newline="") as f:

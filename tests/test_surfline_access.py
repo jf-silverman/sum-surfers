@@ -70,15 +70,6 @@ def test_rate_limit_waits_as_long_as_asked():
     assert rc == sa.EXIT_OPEN and waits == [120.0]
 
 
-def test_request_log_gains_a_reason_column(tmp_path):
-    p = tmp_path / "log.csv"
-    with open(p, "w", newline="") as f:
-        w = csv.writer(f); w.writerow(srl.OLD_HEADER); w.writerow(["2026-12-13T22:24:51"] + [""] * 8)
-    srl.record("probe", sa.PROBE_URL, R(403, "<h1>Sorry, you have been blocked</h1>"), 1, path=p)
-    rows = list(csv.DictReader(open(p)))
-    assert rows[0]["reason"] == "" and rows[1]["reason"] == "cloudflare_block"
-
-
 def test_forecast_date_is_pinned_to_the_run_evening():
     import plot_daily_prediction as pdp
     assert pdp.run_date({"PIPELINE_RUN_DATE": "2026-12-13"}, datetime(2026, 12, 14, 0, 32)) == date(2026, 12, 13)

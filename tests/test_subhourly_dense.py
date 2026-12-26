@@ -47,13 +47,3 @@ def test_cut_frames_writes_the_dense_times(tmp_path, monkeypatch):
     assert all((tmp_path / n).exists() for n in names)
 
 
-def test_old_counts_file_gains_a_blank_tracked_column(tmp_path):
-    p = tmp_path / "subhourly_counts.csv"
-    with open(p, "w", newline="") as f:
-        w = csv.writer(f); w.writerow(dsub.OLD_HEADER); w.writerow(["2026-11-30", "07:38", True, "ok", 10] + [1] * 13)
-    dsub.migrate_header(p)
-    rows = list(csv.reader(open(p)))
-    assert rows[0] == dsub.HEADER and rows[1][-1] == "" and len(rows[1]) == len(dsub.HEADER)
-    assert (tmp_path / "subhourly_counts.csv.bak-2026-12-01").exists()
-    dsub.migrate_header(p)                       # idempotent
-    assert list(csv.reader(open(p)))[0] == dsub.HEADER

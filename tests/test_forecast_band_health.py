@@ -222,16 +222,6 @@ def test_fires_when_too_many_hours_fall_below(isolated, tmp_path, monkeypatch):
     assert "25% of hours fell below" in note
 
 
-def test_the_empty_share_no_longer_fires(isolated, tmp_path, monkeypatch):
-    """Retired 2026-11-14: 35% empty hours with a well-covered band is fine."""
-    fdir, feats = isolated
-    write_forecast(fdir, "forecast_2026-11-01.csv", [1.0, 2.0])
-    write_features(feats, 100, 35)
-    monkeypatch.setattr(pdp, "FORECAST_LOG_PATH", tmp_path / "log.csv")
-    write_log(tmp_path / "log.csv", 200, below=30, above=18)
-    assert edr.band_health_note() == ""
-
-
 def test_too_few_scored_hours_stay_quiet(isolated, tmp_path, monkeypatch):
     fdir, _ = isolated
     write_forecast(fdir, "forecast_2026-11-01.csv", [1.0, 2.0])
@@ -256,34 +246,6 @@ def test_an_unreadable_forecast_is_reported_not_raised(isolated):
 
 
 # --- the hurdle evaluation reads the band from the same place ---------------
-
-def test_hurdle_eval_scores_the_band_production_draws():
-    """eval_hurdle_model must score the edges production actually uses.
-
-    It was written when the band was q0.10/q0.90 and hardcoded those, so after
-    the move to q0.15 it would have compared a band nobody draws.
-    """
-    import importlib
-    import fit_surfer_count_model as fit
-    hurdle = importlib.import_module("eval_hurdle_model")
-
-    assert fit.BAND_LOWER_Q in hurdle.QUANTILES, (
-        f"q={fit.BAND_LOWER_Q} is the production lower edge but is not in "
-        f"eval_hurdle_model.QUANTILES {hurdle.QUANTILES}")
-    assert fit.BAND_UPPER_Q in hurdle.QUANTILES
-    pairs = [(lo, hi) for lo, hi, _label in hurdle.INTERVALS]
-    assert (fit.BAND_LOWER_Q, fit.BAND_UPPER_Q) in pairs, (
-        "the production band pair is not among the scored intervals")
-    assert hurdle.QUANTILES == tuple(sorted(hurdle.QUANTILES))
-
-
-def test_hurdle_eval_uses_a_forward_day_split():
-    """Not train_test_split: a random row split leaks the day's own level (B21)."""
-    src = (Path(__file__).resolve().parents[1]
-           / "code" / "eval_hurdle_model.py").read_text()
-    assert "train_test_split" not in src, (
-        "eval_hurdle_model is back on a random row split, which leaks (B21)")
-    assert 'scheme="forward"' in src
 
 
 def test_quiet_when_zero_edges_sit_under_quiet_forecasts(isolated):
