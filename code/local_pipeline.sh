@@ -330,6 +330,14 @@ log "Step 9 done."
 # to data/forecasts/, which is what tomorrow evening's email will score. Today's
 # email reads the record written on a previous run, so the report always
 # compares the day against what was predicted before it happened.
+# ── Step 9b: Fill missed nights' forecasts from the last week outlook ────────
+# Added 2026-12-26. A day whose night-before run was skipped gets the newest
+# advance forecast that covered it (week_<made>.csv), marked with lead_days, so
+# the email and the scored record have it. Never overwrites a forecast.
+log "Step 9b — Filling missing forecasts from week outlooks..."
+run_step "Step 9b (fill missing forecasts)" "$PYTHON" code/fill_missing_forecasts.py
+log "Step 9b done."
+
 log "Step 10/10 — Emailing the forecast-vs-actual report..."
 run_online_step "Step 10 (evening report)" "$PYTHON" code/email_daily_report.py
 log "Step 10 done."

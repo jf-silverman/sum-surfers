@@ -16,7 +16,7 @@ computed here from the project's own records.
   weekend_by_month.png   weekend vs weekday by month, with the ratio
   surfer_poses.png       standing vs sitting vs lying, from hand labels
   when_to_go.png         typical count by hour of day and day of week, tide < 3 ft
-  seasons.png            monthly typical count and share of empty hours
+  seasons.png            monthly typical count at surfable tide, and how often the tide was surfable
   forecast_within_n.png  how often the forecast lands within N surfers
   crowd_vs_rating.png    count by Surfline's surf rating, low-to-mid tide only
 
@@ -515,55 +515,187 @@ def when_to_go(min_hours=5, tide_max=3.0):
 
 
 # --------------------------------------------------------------------------
-def seasons():
-    t = _daylight()
-    t["ym"] = t.date.str[:7]
-    g = t.groupby("ym").agg(n=("surfer_count", "size"), days=("date", "nunique"),
-                            med=("surfer_count", "median"),
-                            empty=("surfer_count", lambda s: 100 * (s == 0).mean()))
-    months = pd.period_range(t.date.min()[:7], t.date.max()[:7], freq="M")
-    labels = [m.strftime("%b\n%Y") if (m.month in (1, 10) or i == 0) else m.strftime("%b")
-              for i, m in enumerate(months)]
-    keys = [str(m) for m in months]
-    g = g.reindex(keys)
-    x = np.arange(len(keys))
+def _surfable(t, tide_max=3.0):
+    """Daylight hours with the tide under tide_max ACROSS the hour (the mean of
+    the tide at its start and at the next hour's start, when that hour was
+    counted), using the Kelvin-wave-corrected tide where the 0.75 ft gate was
+    on, as the published forecast does since 2026-12-01."""
+    t = t.copy()
+    t["h"] = t.time_local.str[:2].astype(int)
+    t["tide_c"] = t.tide_ft + t.get("tide_correction_ft", 0).fillna(0)
+    first = {}
+    for d, h, v in zip(t.date, t.h, t.tide_c):
+        first.setdefault((d, h), v)
+    nxt = np.array([first.get((d, h + 1), np.nan) for d, h in zip(t.date, t.h)])
+    t["tide_hour"] = np.where(np.isnan(nxt), t.tide_c, (t.tide_c + nxt) / 2)
+    t["surfable"] = t.tide_hour < tide_max
+    return t
 
-    fig, (a1, a2) = plt.subplots(2, 1, figsize=(11, 7.4), facecolor=BG, sharex=True)
-    for ax, col, color, ylab in ((a1, "med", AQUA, "typical surfers per hour"),
-                                 (a2, "empty", LIME, "hours with nobody out, %")):
+
+def surfable_daylight_hours(tide_max=3.0, step_min=6):
+    """{date: hours of daylight (first to last light) with the tide under
+    tide_max}, every day NOAA's Monterey tide record covers. The tide is NOAA's
+    hourly prediction, interpolated to step_min minutes, plus the Kelvin-wave
+    correction on days the 0.75 ft gate was on (the published forecast's rule,
+    backfill_tide_residual.tide_correction). Monterey's prediction runs within
+    0.1 ft of Surfline's Santa Cruz tide on average."""
+    import backfill_tide_residual as btr
+    import detect_surfers as ds
+    from datetime import date as _date
+    r = pd.read_csv(btr.OUT_CSV)
+    raw = btr.daily_dev_means(btr.OUT_CSV, col="residual_ft")
+    out = {}
+    for d, g in r.groupby("date"):
+        if len(g) < 24:
+            continue
+        day = _date.fromisoformat(d)
+        corr = btr.tide_correction(day, raw)
+        hrs = g.hour_local.str[:2].astype(int).to_numpy()
+        tide = g.predicted_ft.to_numpy() + corr
+        first, last = ds.light_window_for(day)
+        t0, t1 = first.hour * 60 + first.minute, last.hour * 60 + last.minute
+        mins = np.arange(t0, t1, step_min)
+        out[d] = float((np.interp(mins / 60, hrs, tide) < tide_max).sum() * step_min / 60)
+    return out
+
+
+NEXT_TIDES = Path(__file__).resolve().parent / "tide_predictions_next12.csv"
+
+
+MSL_MONTHLY = Path(__file__).resolve().parent / "monterey_monthly_msl.csv"
+ANALOG_YEARS = (1982, 1997)      # the two strongest El Niños in Monterey's record before 2026
+
+
+def el_nino_offsets(start, months=12):
+    """{(year, month): feet of extra water} for the coming months: an analog
+    scenario, not a forecast (no agency forecasts coastal sea level months
+    ahead). Each analog's monthly sea-level anomaly at Monterey (trend and
+    seasonal cycle removed, MSL_MONTHLY from NOAA CO-OPS monthly means) is
+    divided by its October-November mean and scaled by 2026's October-November
+    mean residual; the analogs are averaged. Months a year or more after the
+    analog autumns (Sep onward) are set to 0."""
+    import backfill_tide_residual as btr
+    m = pd.read_csv(MSL_MONTHLY)
+    anom = {(int(a.y), int(a.m)): a.anom for a in m.itertuples()}
+    r = pd.read_csv(btr.OUT_CSV)
+    on = r[r.date.str[:7].isin([f"{start.year}-10", f"{start.year}-11"])].residual_ft.mean() \
+        if start.month == 12 else r[r.date.str[:7].isin(["2026-10", "2026-11"])].residual_ft.mean()
+    out = {}
+    for k in range(months):
+        ts = pd.Timestamp(start) + pd.DateOffset(months=k)
+        dy = ts.year - start.year
+        ratios = []
+        for y in ANALOG_YEARS:
+            base = (anom[(y, 10)] + anom[(y, 11)]) / 2
+            ratios.append(0.0 if (dy >= 1 and ts.month >= 9) else anom[(y + dy, ts.month)] / base)
+        out[(ts.year, ts.month)] = round(float(np.mean(ratios)) * on, 2)
+    return out
+
+
+def future_surfable_hours(start, months=12, tide_max=3.0, offsets=None):
+    """{date: daylight hours with the PREDICTED tide under tide_max} for the
+    next `months` months: NOAA's Monterey harmonic prediction (6-minute,
+    cached in NEXT_TIDES) and astral first/last light. No Kelvin-wave
+    correction: the residual cannot be forecast, so these assume normal sea
+    level."""
+    import backfill_tide_residual as btr
+    import detect_surfers as ds
+    end = (pd.Timestamp(start) + pd.DateOffset(months=months) - pd.Timedelta(days=1)).date()
+    if NEXT_TIDES.exists():
+        p = pd.read_csv(NEXT_TIDES, parse_dates=["t"])
+    else:
+        p = pd.DataFrame([])
+    if p.empty or p.t.min().date() > start or p.t.max().date() < end:
+        rows = btr.fetch_range("predictions", start, end, btr.STATION)
+        p = pd.DataFrame([(t, v) for t, v, _q in rows], columns=["t", "ft"])
+        p.to_csv(NEXT_TIDES, index=False)
+    out = {}
+    for d, g in p.groupby(p.t.dt.date):
+        first, last = ds.light_window_for(d)
+        m = g.t.dt.hour * 60 + g.t.dt.minute
+        lo, hi = first.hour * 60 + first.minute, last.hour * 60 + last.minute
+        inside = g[(m >= lo) & (m < hi)]
+        extra = (offsets or {}).get((d.year, d.month), 0.0)
+        out[d.isoformat()] = float(((inside.ft + extra) < tide_max).sum() * 6 / 60)
+    return out
+
+
+def seasons(tide_max=3.0, thin_days=10):
+    """Month by month, the two years side by side (Joel, 2026-12-01/03): how
+    busy it gets when the tide is surfable, and how many daylight hours a day
+    the tide was surfable. Filtering takes the tide out of the crowd panel,
+    which before showed mostly when the lows fell (November 2026 read 1
+    surfer an hour over all hours, 24 at surfable tide)."""
+    t = _surfable(_daylight(), tide_max)
+    t["y"], t["m"] = t.date.str[:4].astype(int), t.date.str[5:7].astype(int)
+    low = t[t.surfable]
+    crowd = pd.DataFrame({"med": low.groupby(["y", "m"]).surfer_count.median(),
+                          "days": low.groupby(["y", "m"]).date.nunique()})
+    sh = pd.Series(surfable_daylight_hours(tide_max))
+    sh.index = pd.to_datetime(sh.index)
+    full = sh.groupby([sh.index.year, sh.index.month]).agg(["mean", "size"])
+    full = full[full["size"] >= 28]                      # whole months only
+    years = sorted(set(crowd.index.get_level_values(0)) | set(full.index.get_level_values(0)))
+    colors = {years[0]: "#8c8c8c", years[-1]: AQUA}
+    # The next 12 months from the first month not yet complete, on predicted
+    # tides (Joel, 2026-12-03): a third bar per month in the bottom panel.
+    from datetime import date as _date
+    last_full = max(full.index)
+    ny, nm = (last_full[0] + 1, 1) if last_full[1] == 12 else (last_full[0], last_full[1] + 1)
+    offsets = el_nino_offsets(_date(ny, nm, 1))
+    fut = pd.Series(future_surfable_hours(_date(ny, nm, 1), offsets=offsets))
+    fut.index = pd.to_datetime(fut.index)
+    fut = fut.groupby([fut.index.year, fut.index.month]).mean()
+    fut_label = (f"{pd.Timestamp(ny, nm, 1):%b %Y} to "
+                 f"{pd.Timestamp(ny, nm, 1) + pd.DateOffset(months=11):%b %Y}: predicted tide + El Niño scenario")
+    w = 0.27
+    slot = {years[0]: -w, years[-1]: 0.0, "next": w}
+    x = np.arange(12)
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(13, 8.0), facecolor=BG, sharex=True)
+    for ax, data, col, ylab, fmt in (
+            (a1, crowd, "med", f"typical surfers per hour,\ntide under {tide_max:g} ft", "{:.0f}"),
+            (a2, full, "mean", f"daylight hours a day with\nthe tide under {tide_max:g} ft", "{:.1f}")):
         _style(ax)
-        ok = g[col].notna().values
-        ax.bar(x[ok], g[col].values[ok], width=0.72, color=color, zorder=3)
-        for xi in x[~ok]:
-            ax.axvspan(xi - 0.4, xi + 0.4, color=NODATA, zorder=1)
-        ax.set_ylabel(ylab, color=INK, fontsize=10)
-        top = np.nanmax(g[col].values) * 1.25
+        top = data[col].max() * 1.3
+        for k, yr in enumerate(years):
+            off = slot[yr]
+            for m in range(1, 13):
+                if (yr, m) not in data.index:
+                    continue
+                v = data.loc[(yr, m), col]
+                thin = col == "med" and data.loc[(yr, m), "days"] < thin_days
+                ax.bar(m - 1 + off, v, width=w * 0.92, color=colors[yr], alpha=0.4 if thin else 1.0, zorder=3)
+                ax.text(m - 1 + off, v + top * 0.015, fmt.format(v), ha="center", va="bottom",
+                        color=INK_DIM, fontsize=7.5)
+        if col == "mean":
+            top = max(top, fut.max() * 1.3)
+            for (fy, fm), v in fut.items():
+                ax.bar(fm - 1 + slot["next"], v, width=w * 0.92, color=BG, edgecolor=AQUA,
+                       hatch="////", linewidth=1.0, zorder=3)
+                ax.text(fm - 1 + slot["next"], v + top * 0.015, fmt.format(v), ha="center",
+                        va="bottom", color=INK_DIM, fontsize=7.5)
         ax.set_ylim(0, top)
-        for xi, v in zip(x[ok], g[col].values[ok]):
-            ax.text(xi, v + top * 0.02, f"{v:.0f}", ha="center", va="bottom",
-                    color=INK_DIM, fontsize=9)
-    for xi in x[~g.n.notna().values]:
-        a1.text(xi, a1.get_ylim()[1] * 0.5, "no\ndata", ha="center", va="center",
-                color=INK_DIM, fontsize=8.5)
-    for xi, d in zip(x, g.days.values):
-        if not np.isnan(d):
-            a2.text(xi, -0.20, f"{d:.0f} days", transform=a2.get_xaxis_transform(),
-                    ha="center", va="top", color=INK_DIM, fontsize=8)
-    a2.set_xticks(x); a2.set_xticklabels(labels)
-    a2.tick_params(axis="x", pad=2)
-    # Month labels on the top panel too, so it reads without looking down past
-    # the bottom one (sharex hides them by default).
+        ax.set_ylabel(ylab, color=INK, fontsize=10)
+    a2.set_xticks(x); a2.set_xticklabels([pd.Timestamp(2026, m, 1).strftime("%b") for m in range(1, 13)])
     a1.tick_params(axis="x", labelbottom=True, pad=2)
-    a1.set_title("Through the year: crowds thin and empty hours climb into winter",
-                 color=INK, fontsize=13.5, fontweight="bold", loc="left", pad=38)
-    a1.text(0, 1.04, "Median count per daylight hour, and the share of hours with "
-            "nobody out, by month.  Gaps are months the camera was not recorded.\n"
-            "Counts before 2026-09-21 come from the earlier detector, which missed more "
-            "surfers in fog, so the winter-2025 empty share may run high.",
+    from matplotlib.patches import Patch
+    leg = a1.legend(handles=[Patch(color=colors[y], label=str(y)) for y in years]
+                    + [Patch(facecolor=BG, edgecolor=AQUA, hatch="////", label=fut_label)],
+                    loc="upper left", facecolor=BG, edgecolor=GRID, fontsize=9, ncol=len(years) + 1)
+    for tx in leg.get_texts():
+        tx.set_color(INK)
+    a1.set_title("Through the year: how busy it gets when the tide is right",
+                 color=INK, fontsize=13.5, fontweight="bold", loc="left", pad=62)
+    a1.text(0, 1.04, f"Top: median count per daylight hour with the tide under {tide_max:g} ft across the hour; "
+            f"faded bars rest on under {thin_days} days.  No bar: month not recorded.\n"
+            f"Bottom: average daylight hours a day (first to last light) with the tide under {tide_max:g} ft.  "
+            f"Kelvin-wave corrected where it applied (Oct-Nov 2026).\nHatched: the coming 12 months on NOAA's "
+            f"predicted tide plus a scenario for the extra water:\nthe 1982-83 and 1997-98 El Niños' month-by-month "
+            f"pattern scaled to Oct-Nov 2026 (a scenario, not a forecast; normal sea level from Sep 2027).",
             transform=a1.transAxes, color=INK_DIM, fontsize=9)
-    fig.tight_layout(rect=(0, 0.03, 1, 1))
+    fig.tight_layout(rect=(0, 0.02, 1, 1))
     _save(fig, "seasons.png")
-    return g
+    return crowd, full
 
 
 # --------------------------------------------------------------------------

@@ -77,6 +77,7 @@ DENSE_FROM = "2026-12-01"
 KEEP_CLIPS_FROM, KEEP_CLIPS_UNTIL = "2026-12-01", "2026-12-31"
 KEEP_DIR = ROOT / "data" / "not_needed_in_repo" / "subhourly_clips_kept"
 MIN_FREE_GB = 15
+MAX_STRAIGHT_NETWORK_FAILS = 3   # timeouts in a row before the step gives up (F60)
 
 
 def crop_names(start_dt):
@@ -152,6 +153,7 @@ def main():
     tz = pytz.timezone(gc.LOCATION["timezone"])
     now = datetime.now(tz)
     done = failed = skipped = kept = 0
+    straight = 0   # network/server failures in a row
     for delta in range(min(args.days, gc.DAY_LOOKBACK_DAYS)):
         date = now.date() - timedelta(days=delta)
         _, last_light = gc.get_light_window(date, tz)
@@ -187,13 +189,24 @@ def main():
                     else:
                         clip.unlink()
                     done += 1
+                    straight = 0
                 except gc.AuthError as e:
                     print(f"⚠️ Auth failure, stopping: {e}")
                     sys.exit(gc.AUTH_EXIT_CODE)
                 except gc.ClipBlocked as e:
                     clip.unlink(missing_ok=True)
-                    print(f"⚠️ Clip endpoint blocked ({e.reason}), stopping; tomorrow's run fills these in: {e}")
-                    sys.exit(gc.BLOCKED_EXIT_CODE)
+                    # One timeout is not a block (2026-12-26, F60: a single
+                    # ReadTimeout stopped the step and cost two days of sets).
+                    # Network or server trouble counts as one failed set and the
+                    # step goes on; MAX_STRAIGHT_NETWORK_FAILS in a row, or any
+                    # bot check or rate limit, stops it.
+                    straight = straight + 1 if e.reason in ("network", "server_error") else MAX_STRAIGHT_NETWORK_FAILS
+                    if straight >= MAX_STRAIGHT_NETWORK_FAILS:
+                        print(f"⚠️ Clip endpoint blocked ({e.reason}), stopping; tomorrow's run fills these in: {e}")
+                        sys.exit(gc.BLOCKED_EXIT_CODE)
+                    failed += 1
+                    print(f"⚠️ {start:%Y-%m-%d %H:%M}: {e.reason}, skipped for now ({straight} in a row): {e}")
+                    continue
                 except Exception as e:
                     failed += 1
                     print(f"⚠️ {start:%Y-%m-%d %H:%M}: {e}")

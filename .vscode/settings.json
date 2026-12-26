@@ -12,5 +12,6 @@
   // in-editor copy was written back over newer content.
   "csv-edit.shouldWatchCsvSourceFile": true,
 
-  "files.trimTrailingWhitespace": false
+  "files.trimTrailingWhitespace": false,
+  "python.terminal.useEnvFile": true
 }

@@ -79,11 +79,35 @@ def merge(new_rows, path=OUT_CSV):
     return len(rows)
 
 
+RETRY_WAITS_SEC = [60, 180]   # after a bot check, rate limit or server error (F60)
+
+
+def fetch(get=None, sleep=None):
+    """The conditions response, retried after a refusal worth waiting out:
+    on 2026-12-26 one Cloudflare challenge failed step 5b outright, a minute
+    after step 5a's probe had found the forecasts open."""
+    import time
+    import surfline_access as sa
+    get, sleep = get or requests.get, sleep or time.sleep
+    for attempt, wait in enumerate(RETRY_WAITS_SEC + [None], start=1):
+        try:
+            r = get(URL, params={"subregionId": SUBREGION_ID, "days": DAYS},
+                    headers=sp.REQUEST_HEADERS, timeout=30)
+        except requests.exceptions.RequestException:
+            r = None
+        srl.record("discussion", URL, r, attempt)
+        reason = sa.classify(r)
+        if reason == "ok" or reason not in sa.WAIT_REASONS or wait is None:
+            if r is None:
+                raise requests.exceptions.ConnectionError("no response from Surfline")
+            r.raise_for_status()
+            return r
+        print(f"  discussion: {reason}; retrying in {wait}s")
+        sleep(wait)
+
+
 def main():
-    r = requests.get(URL, params={"subregionId": SUBREGION_ID, "days": DAYS},
-                     headers=sp.REQUEST_HEADERS, timeout=30)
-    srl.record("discussion", URL, r, 1)
-    r.raise_for_status()
+    r = fetch()
     new = rows_from(r.json()["data"]["conditions"], date.today().isoformat())
     n = merge(new)
     for x in new:

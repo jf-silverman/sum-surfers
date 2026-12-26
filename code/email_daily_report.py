@@ -189,6 +189,12 @@ def load_recorded_forecast(target_date):
             point=float(r["predicted"]), lower=float(r["lower_q10"]), upper=float(r["upper_q90"]),
             band_label=band_label))
     made_at = str(fc["forecast_made_at"].iloc[0]) if "forecast_made_at" in fc else "unknown"
+    # A forecast filled in from an earlier week outlook (fill_missing_forecasts,
+    # 2026-12-26) says how far ahead it was made, so a longer-range forecast is
+    # never read as a night-before one.
+    if "promoted_from" in fc and "lead_days" in fc and pd.notna(fc["lead_days"].iloc[0]):
+        lead = int(fc["lead_days"].iloc[0])
+        made_at += f", {lead} days ahead (from that night's week outlook; no run the night before)"
     return rows, made_at
 
 

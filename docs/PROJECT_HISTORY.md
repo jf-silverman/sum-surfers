@@ -7920,3 +7920,42 @@ block (tomorrow's run backfills, since clips stay five days). The conditions
 are waited for longer (4 hours) because they are forward-only. The evening
 email's block line now splits refusals into conditions and clips, each with
 its reasons.
+
+## 2026-12-26 — Missed nights' forecasts taken from the last week outlook
+
+The laptop was put away from 12-23 (on battery, skipped 12-23 and 12-24 after
+the plug-in reminders; asleep on 12-25), and the scheduler caught up at 13:12
+on 12-26 when it woke on power. Counts for 12-23 to 12-26 are recoverable
+within Surfline's five days. The forecasts for 12-24, 12-25 and 12-26 were
+never made, but the 12-22 evening run's week outlook had forecast them 2, 3
+and 4 days ahead with the inputs known then (Joel: older inputs can only be
+worse, not better). Those rows are now the days' records
+(`forecast_2026-12-2{4,5,6}.csv`, columns `lead_days` and
+`promoted_from = week_2026-12-22.csv`), so the evening email and the scored
+record use them, and the record can still tell them from night-before ones.
+A reconstruction from Surfline's history was not used: those values sit close
+to what happened on the day, which would flatter the forecast.
+
+The catch-up itself finished at 13:24 with two failures, both from the new
+refusal handling being too strict (known_bugs F60): one ReadTimeout stopped the
+between-hours step, so the sets for 12-23 and 12-24 wait for the next run, and
+one Cloudflare challenge failed the discussion fetch. Step 2b now skips a
+single network error and stops only after three in a row or on a bot check;
+step 5b retries a refusal after one and three minutes. Hourly counts for 12-23
+to 12-26 (morning) are in, and the 12-27 forecast was made at 13:24.
+
+**Made the standard (same day, Joel).** `code/fill_missing_forecasts.py` runs
+as step 9b: any of the last 7 days without a forecast gets the newest week
+outlook made before it, marked with `lead_days` and `promoted_from`, and the
+evening email says "N days ahead (from that night's week outlook)". It never
+overwrites a forecast. Accuracy by lead from the scored week outlooks (current
+75% band, 56-59 days each):
+
+| days ahead | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| mean miss | 4.83 | 4.73 | 4.69 | 4.91 | 5.10 | 5.55 | 5.20 |
+| inside the band | 76% | 80% | 80% | 77% | 75% | 73% | 76% |
+
+So a forecast filled from 2 to 4 days ahead scores about as well as a
+night-before one; from 5 days on the miss grows by about half a surfer. Tests
+in `tests/test_fill_missing_forecasts.py`.

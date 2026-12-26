@@ -18,6 +18,10 @@ class R:
         self.status_code, self.text, self.headers = code, text, headers or {}
         self.url, self.elapsed = sa.PROBE_URL, None
 
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(self.status_code)
+
 
 def test_classify():
     assert sa.classify(R(200)) == "ok"
@@ -111,3 +115,19 @@ def test_clips_wait_less_than_conditions():
 def test_pipeline_names_a_clip_block():
     s = (Path(__file__).resolve().parent.parent / "code" / "local_pipeline.sh").read_text()
     assert "SURFLINE IS BLOCKING CLIP DOWNLOADS" in s
+
+
+def test_discussion_retries_a_cloudflare_challenge(monkeypatch, tmp_path):
+    """F60: one challenge failed step 5b on 12-26."""
+    import fetch_surfline_discussion as fsd
+    monkeypatch.setattr(srl, "LOG_CSV", tmp_path / "log.csv")
+    answers = iter([R(403, "<title>Just a moment...</title>"), R(200)])
+    r = fsd.fetch(get=lambda *a, **k: next(answers), sleep=lambda s: None)
+    assert r.status_code == 200
+
+
+def test_subhourly_does_not_stop_at_one_timeout():
+    """F60: a single ReadTimeout stopped step 2b and cost two days of sets."""
+    import get_subhourly_frames as gsf
+    src = Path(gsf.__file__).read_text()
+    assert gsf.MAX_STRAIGHT_NETWORK_FAILS >= 2 and 'e.reason in ("network", "server_error")' in src
