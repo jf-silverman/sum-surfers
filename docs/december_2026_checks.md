@@ -21,6 +21,21 @@ Same review as item 2 (the residual feature), since both read the same NOAA
 residual. Also revisit the README's El Niño scenario, which assumed about
 1.1 ft for December and 1.4 ft for January; December is running near 0.8.
 
+**End of December: rough-conditions factors (Joel, 2026-12-31).** Joel's view:
+high surf alone barely thins the crowd; it is flooding (muddy water, logs and
+trash after a Flood Advisory/Warning/Watch, lingering for days), short-period
+swell, strong or gusty wind, onshore wind and heavy rain, especially together,
+that empty the lineup. Descriptive look at surfable tide (under 3 ft,
+Kelvin-corrected, 860 daylight hours, 2026-12-31): flood alert that day or the
+2 before 13.4 surfers vs 25.0 (25 h, 5 days); gusts 20+ mph 7.2 (15 h, 7 days);
+onshore S-WSW 8+ mph 16.3 (26 h); period 9 s or less 21.1 (151 h); rain 0.5
+mm/h or 10 mm+ in 72 h 13.9 (59 h). By number of factors: 0 26.7 (630 h), 1 20.5
+(189 h), 2 11.7 (36 h), 3 10.4 (5 h). High Surf alert days averaged 12.9 (28 h,
+7 days), nearly all with none of the other factors, against Joel's guess.
+Backtest (16 origins, day-shuffled placebo): a rough-factor count, the
+individual flags, and days since a Flood alert (not Coastal Flood), alongside
+the rain/NWS rerun in 3d. Run once 12-31's frames are in.
+
 **December reference clips (from 2026-12-01).** Every between-hours clip in
 December is kept whole (`data/not_needed_in_repo/subhourly_clips_kept/`, about
 10 GB; keeping stops automatically after 12-31), and every set now also gets
