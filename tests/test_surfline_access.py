@@ -122,3 +122,14 @@ def test_subhourly_does_not_stop_at_one_timeout():
     import get_subhourly_frames as gsf
     src = Path(gsf.__file__).read_text()
     assert gsf.MAX_STRAIGHT_NETWORK_FAILS >= 2 and 'e.reason in ("network", "server_error")' in src
+
+
+def test_discussion_keeps_trying_for_about_half_an_hour(monkeypatch, tmp_path):
+    """12-30: three tries within 4 minutes were all challenged."""
+    import fetch_surfline_discussion as fsd
+    monkeypatch.setattr(srl, "LOG_CSV", tmp_path / "log.csv")
+    assert 25 * 60 <= sum(fsd.RETRY_WAITS_SEC) <= 35 * 60
+    answers = iter([R(403, "<title>Just a moment...</title>")] * 4 + [R(200)])
+    waits = []
+    r = fsd.fetch(get=lambda *a, **k: next(answers), sleep=waits.append)
+    assert r.status_code == 200 and len(waits) == 4

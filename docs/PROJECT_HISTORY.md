@@ -7973,3 +7973,13 @@ so the 26 passed frames from 12-28 to 12-30 were added to the rain-gate review
 set as R71-R96 for his labels. A daytime catch-up now emails the previous day,
 not a half day (known_bugs F61), and the forecast-vs-actual chart's count axis
 never tops out below 10 (a 0-2 surfer day had been stretched to fill it).
+
+## 2026-12-31 — Cloudflare on 12-30 waited out; the discussion fetch tries longer
+
+On 12-30 the conditions endpoints were challenged from 20:38; step 5a waited
+60 minutes and found them open at 21:38, step 5 finished through intermittent
+challenges, and the 12-31 forecast and the email went out. Only step 5b (the
+Surfline discussion) failed: its three tries within four minutes were all
+challenged, so that night's snapshot is lost (Surfline keeps no history).
+Refusals by day: 11-21 2, 12-03 1, 12-13 39, 12-14 1, 12-26 3, 12-30 43. Step 5b
+now retries after 1, 3, 8 and 18 minutes (about 30 in all).

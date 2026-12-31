@@ -79,7 +79,10 @@ def merge(new_rows, path=OUT_CSV):
     return len(rows)
 
 
-RETRY_WAITS_SEC = [60, 180]   # after a bot check, rate limit or server error (F60)
+# After a bot check, rate limit or server error (F60), about 30 min in all
+# (2026-12-31: on 12-30 the three tries within 4 min were all challenged while
+# Cloudflare came and went; it is one request, so a longer wait costs little).
+RETRY_WAITS_SEC = [60, 180, 480, 1080]
 
 
 def fetch(get=None, sleep=None):
