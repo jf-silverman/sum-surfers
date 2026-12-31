@@ -7959,3 +7959,17 @@ overwrites a forecast. Accuracy by lead from the scored week outlooks (current
 So a forecast filled from 2 to 4 days ahead scores about as well as a
 night-before one; from 5 days on the miss grows by about half a surfer. Tests
 in `tests/test_fill_missing_forecasts.py`.
+
+## 2026-12-30 — Token renewed; catch-up; storm frames for the rain gate; report and chart tweaks
+
+The token expired on 12-30 (a month after 11-30, as expected) and was replaced;
+step 1 stopped at the first 401 as designed. The catch-up counted 12-27 to 12-29
+and the morning of 12-30, filled the 12-28 to 12-30 forecasts from the 12-26 week
+outlook (2-4 days ahead), and the missing Surfline conditions for 12-27 to 12-29
+were backfilled with the token. The quality gate passed every daytime frame on
+12-28 (94.7 mm of rain forecast in daylight) and 12-29, with blur scores of
+23-530 against a cutoff near 13; Joel sees driving rain and lens blur in many,
+so the 26 passed frames from 12-28 to 12-30 were added to the rain-gate review
+set as R71-R96 for his labels. A daytime catch-up now emails the previous day,
+not a half day (known_bugs F61), and the forecast-vs-actual chart's count axis
+never tops out below 10 (a 0-2 surfer day had been stretched to fill it).

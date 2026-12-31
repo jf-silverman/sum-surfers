@@ -205,3 +205,33 @@ def test_hour_table_shows_tide_and_each_range_position():
     assert "Tide (ft)" in html and ">1.9<" in html and ">2.1<" in html
     assert "below range" in html and "in range" in html and "above range" in html
     assert "#1565c0" in html and "#2e7d32" in html and "#e65100" in html
+
+
+def test_a_daytime_catch_up_reports_yesterday_not_a_half_day():
+    """F61: the 12-30 catch-up at midday emailed 12-30 with 3 hours counted."""
+    from datetime import date, datetime
+    import email_daily_report as er
+    ll = datetime(2026, 12, 30, 17, 25)
+    assert er.report_day(date(2026, 12, 30), now=datetime(2026, 12, 30, 12, 55), last_light=ll) == date(2026, 12, 29)
+    assert er.report_day(date(2026, 12, 30), now=datetime(2026, 12, 30, 20, 30), last_light=ll) == date(2026, 12, 30)
+    assert er.report_day(date(2026, 12, 29), now=datetime(2026, 12, 30, 12, 55), last_light=ll) == date(2026, 12, 29)
+
+
+def test_count_axis_never_tops_out_below_ten(tmp_path):
+    """2026-12-30: a 0-2 surfer day was stretched to fill the chart."""
+    from datetime import date, datetime
+    import matplotlib.pyplot as plt
+    import email_daily_report as er
+    d = datetime(2026, 12, 29)
+    rows = [dict(hour=d.replace(hour=h), point=1.0, lower=0.0, upper=2.0, band_label="75%") for h in (9, 10, 11)]
+    captured = {}
+    orig = plt.Figure.savefig
+    def grab(self, *a, **k):
+        captured["top"] = self.axes[0].get_ylim()[1]
+        return orig(self, *a, **k)
+    plt.Figure.savefig = grab
+    try:
+        er.build_chart(date(2026, 12, 29), rows, [(d.replace(hour=10), 2)], "test", tmp_path / "c.png")
+    finally:
+        plt.Figure.savefig = orig
+    assert captured["top"] >= 10

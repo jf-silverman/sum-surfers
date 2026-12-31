@@ -635,6 +635,9 @@ def missing_predictor_note(target_date):
             f"check the pipeline log for 403s.")
 
 
+Y_TOP_MIN = 10   # the forecast-vs-actual count axis never tops out below this
+
+
 def build_chart(target_date, forecast_rows, actuals, recorded_at, out_path, tide=None, subs=None):
     fig, ax = plt.subplots(figsize=(13, 6.2), facecolor=pdp.BG_COLOR)
     ax.set_facecolor(pdp.AXES_BG)
@@ -676,6 +679,10 @@ def build_chart(target_date, forecast_rows, actuals, recorded_at, out_path, tide
 
     fig.suptitle(f"Forecast vs. actual — {target_date.strftime('%A, %B %d, %Y')}",
                  color=pdp.TEXT_COLOR)
+    # Never let the count axis top out below Y_TOP_MIN (Joel, 2026-12-30): on
+    # a near-empty day autoscaling stretched 0-2 surfers to fill the chart.
+    lo, hi = ax.get_ylim()
+    ax.set_ylim(lo, max(hi, Y_TOP_MIN))
     ax.set_xlabel("Time", color=pdp.TEXT_COLOR)
     ax.set_ylabel("Surfer count", color=pdp.TEXT_COLOR)
     ax.tick_params(axis="both", colors=pdp.TEXT_COLOR)
@@ -840,10 +847,27 @@ def parse_args():
     return p.parse_args()
 
 
+def report_day(counted_day, now=None, last_light=None):
+    """The day the evening report covers (2026-12-30, F61). Normally the most
+    recent counted day. If that is today and today's last light has not yet
+    passed (a daytime catch-up run), today is incomplete, so report the day
+    before instead; tonight's run reports today in full."""
+    from datetime import timedelta
+    now = now or datetime.now()
+    if counted_day is None or counted_day != now.date():
+        return counted_day
+    if last_light is None:
+        import pytz
+        import get_clips as gc
+        _first, last_light = gc.get_light_window(counted_day, pytz.timezone(gc.LOCATION["timezone"]))
+    ll = last_light.replace(tzinfo=None) if getattr(last_light, "tzinfo", None) else last_light
+    return counted_day if now >= ll else counted_day - timedelta(days=1)
+
+
 def main():
     args = parse_args()
     target_date = (datetime.strptime(args.date, "%Y-%m-%d").date() if args.date
-                   else most_recent_counted_day())
+                   else report_day(most_recent_counted_day()))
     if target_date is None:
         print("No counted days found — nothing to report.")
         return 0
