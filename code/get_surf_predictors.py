@@ -138,6 +138,21 @@ CSV_HEADER = [
 # identical retry timing across runs is itself a bot signal.
 FORBIDDEN_BACKOFF_SEC = (20, 60, 150)
 
+# One pause for the whole run, not one per endpoint (2026-12-31). On 12-30
+# Cloudflare flickered on and off and each of the eight endpoints ran its own
+# 20/60/150 s ladder: 29 challenged requests in 15 minutes. Now a challenge on
+# any endpoint moves ONE shared ladder up a step (it never steps back down this
+# run), and once the ladder is used up every remaining endpoint gives up at
+# once instead of retrying, so a flickering night costs about a handful of
+# refused requests (the ladder's steps plus at most one per endpoint).
+SHARED_CHALLENGE_LADDER_SEC = (20, 60, 150, 300, 600)
+_challenge = {"step": 0, "exhausted": False}
+
+
+def reset_challenge_ladder():
+    """For callers (and tests) that run several independent fetch sequences."""
+    _challenge["step"], _challenge["exhausted"] = 0, False
+
 # Spacing between the eight endpoint calls. They used to go out back to back,
 # which is a burst of eight requests in a couple of seconds, twice a night —
 # a retry schedule measured in minutes does not excuse a request pattern
@@ -196,14 +211,20 @@ def fetch(path, params, headers=None, retries=3):
             reason = surfline_access.classify(getattr(e, "response", None))
             if status == 403 and reason == "api_forbidden":
                 raise
-            if status == 403 and forbidden_attempt < len(FORBIDDEN_BACKOFF_SEC):
-                # Does not consume a regular retry: a refused bot check and a
-                # flaky connection are different failures and should not share
-                # a budget.
-                delay = FORBIDDEN_BACKOFF_SEC[forbidden_attempt] * random.uniform(0.75, 1.25)
+            if status == 403:
+                # A bot check: wait on the run's shared ladder (see
+                # SHARED_CHALLENGE_LADDER_SEC). Does not consume a regular
+                # retry: a refused bot check and a flaky connection are
+                # different failures and should not share a budget.
+                if _challenge["exhausted"] or _challenge["step"] >= len(SHARED_CHALLENGE_LADDER_SEC):
+                    _challenge["exhausted"] = True
+                    print(f"  {path}: 403 (bot check); the run's wait is used up, giving up.")
+                    raise
+                delay = SHARED_CHALLENGE_LADDER_SEC[_challenge["step"]] * random.uniform(0.75, 1.25)
+                _challenge["step"] += 1
                 forbidden_attempt += 1
-                print(f"  {path}: 403 (bot check). Waiting {delay:.0f}s before retry "
-                      f"{forbidden_attempt} of {len(FORBIDDEN_BACKOFF_SEC)}...")
+                print(f"  {path}: 403 (bot check). Waiting {delay:.0f}s (shared step "
+                      f"{_challenge['step']} of {len(SHARED_CHALLENGE_LADDER_SEC)})...")
                 time.sleep(delay)
                 continue
             attempt += 1

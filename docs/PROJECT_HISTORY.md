@@ -7983,3 +7983,8 @@ Surfline discussion) failed: its three tries within four minutes were all
 challenged, so that night's snapshot is lost (Surfline keeps no history).
 Refusals by day: 11-21 2, 12-03 1, 12-13 39, 12-14 1, 12-26 3, 12-30 43. Step 5b
 now retries after 1, 3, 8 and 18 minutes (about 30 in all).
+Step 5 now shares one wait across its eight endpoints: a challenge on any of
+them moves a single ladder (20 s, 1, 2.5, 5 and 10 min) up a step, never back
+down within the run, and once it is used up every remaining endpoint gives up
+at once. On a flickering night like 12-30 that caps the refused requests at
+the ladder's five steps plus at most one per endpoint, instead of 29.

@@ -133,3 +133,30 @@ def test_discussion_keeps_trying_for_about_half_an_hour(monkeypatch, tmp_path):
     waits = []
     r = fsd.fetch(get=lambda *a, **k: next(answers), sleep=waits.append)
     assert r.status_code == 200 and len(waits) == 4
+
+
+def test_conditions_share_one_wait_across_endpoints(monkeypatch, tmp_path):
+    """12-30: eight endpoints each retried a flickering challenge (29 refusals in
+    15 min). Now one shared ladder: refusals <= ladder steps + one per endpoint."""
+    import requests
+    import get_surf_predictors as sp
+    monkeypatch.setattr(srl, "LOG_CSV", tmp_path / "log.csv")
+    monkeypatch.setattr(sp.time, "sleep", lambda s: None)
+    sp.reset_challenge_ladder()
+    calls = []
+
+    class Challenged(R):
+        def raise_for_status(self):
+            raise requests.exceptions.HTTPError(response=self)
+
+    def get(url, **k):
+        calls.append(url)
+        return Challenged(403, "<title>Just a moment...</title>")
+    monkeypatch.setattr(sp.requests, "get", get)
+    for path in sp.ENDPOINT_PATHS:
+        try:
+            sp.fetch(path, {"spotId": "x", "days": 1})
+        except requests.exceptions.RequestException:
+            pass
+    assert len(calls) <= len(sp.SHARED_CHALLENGE_LADDER_SEC) + len(sp.ENDPOINT_PATHS)
+    sp.reset_challenge_ladder()
