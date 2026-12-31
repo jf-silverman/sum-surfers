@@ -42,7 +42,11 @@ share 0) with light wind (3-8 mph) and a FAIR rating; total swell power
 1,100-10,000 against a median of 264. Crowd by total swell power at surfable
 tide: under 500 25.3 (611 h), 500-1,000 27.3, 1,000-3,000 24.3, 3,000+ 18.1
 (80 h, 21 days). So sheer size thins the crowd once power passes about 3,000;
-add a very-big-swell term (power 3,000+ or a High Surf alert) to the backtest.
+add a very-big-swell term to the backtest. That power is offshore (Surfline's
+per-train swell power); nearshore energy at the spot shows it more sharply:
+under 200 kJ 23.9 surfers (504 h), 200-400 27.7, 400-700 25.7, 700+ 12.2
+(39 h, 10 days), against offshore energy 3,000+ kJ 21.2. Use nearshore
+energy 700+ kJ (or a High Surf alert) as the term.
 
 **December reference clips (from 2026-12-01).** Every between-hours clip in
 December is kept whole (`data/not_needed_in_repo/subhourly_clips_kept/`, about
