@@ -7988,3 +7988,46 @@ them moves a single ladder (20 s, 1, 2.5, 5 and 10 min) up a step, never back
 down within the run, and once it is used up every remaining endpoint gives up
 at once. On a flickering night like 12-30 that caps the refused requests at
 the ladder's five steps plus at most one per endpoint, instead of 29.
+
+## 2027-01-01 — End-of-December checks
+
+Run on data through 12-31 (12-31's Surfline conditions backfilled with the
+token after the night's 3.6-hour Cloudflare block; 1-01's forecast filled from
+the 12-30 week outlook).
+
+- **Live record, December.** Night-before MAE 3.44 (298 h, 30 days) against
+  5.04 in November. On the 21 gated days the published (Kelvin-corrected)
+  forecast beat the uncorrected shadow 3.25 vs 3.56, better on 14 of 21 days
+  (Wilcoxon p 0.145). Six days filled from week outlooks scored 2.42. Band since
+  the 11-23 calibration: all hours 8% below / 11% above; busy hours 11% / 5%
+  (targets 15% / 10%), now a little wide. POOR + 14 mph hours (17 on 4 days):
+  forecast 0.21 after the scale-down (1.03 before), actual 0.71.
+- **Kelvin forms and the residual feature** (`analysis/december_checks/
+  test_kelvin_forms.py`, 18 origins in Oct-Dec). No correction 4.753 vs the
+  switch 4.346 (p 0.05): the correction itself holds up. Against the switch:
+  always-on -0.092 (p 0.41), ramp 0.5-1.0 ft -0.024; dropping
+  `tide_resid_dev_prior_ft` helped in every form (switch -0.077, ramp -0.126,
+  always -0.219, p 0.19); near the gate (283 h, prior residual 0.6-0.9 ft)
+  always-on 3.94 vs the switch 4.42. Over the whole record
+  (`residual_windows.py`) the feature is now -0.044 (better in 10 of 16).
+  Consistent direction, nothing significant.
+- **Top-end hinge, the pre-set main look at 91 dates.** Hinge at 20 beats the
+  production line on 55 of 91 dates, Wilcoxon p 0.022 (MAE 4.954 vs 5.114; bias
+  on actual 30+ -10.9 vs -13.0). Restricted to dates after the 10-26 count change
+  (58 scored dates from 11-03): 36 of 58, p 0.034. Lead 1 alone: 23 of 48, p 0.47
+  (MAE 4.387 vs 4.496). Meets Joel's p < 0.05 rule on the pre-registered
+  all-leads test.
+- **Rough conditions and a very big swell** (`test_rough_conditions.py`, 16
+  origins, base 5.336): rough-factor count +0.054 (p 0.03, worse), the five
+  flags -0.026 (p 0.58), nearshore 700+ kJ or High Surf +0.016, days since a
+  flood +0.001; day-shuffled placebo +0.005 to +0.142. The December storm days
+  were already forecast near zero (12-28 0.7, 12-29 0.1); 11-03 is still the
+  miss (actual 1.3, forecast 7.9). The pattern at surfable tide is real but the
+  model's existing inputs already carry it.
+- **Three-look count** (65 days, 688 hours): 1.37x the hourly count; trained on
+  it 4.18 vs the current model x ratio 4.24 vs 4.60; better on 37 of 65 days.
+- **El Nino scenario.** December averaged 0.92 ft of extra water against the
+  scenario's 1.07; the month ended at 1.2-1.5 ft (1-01: 1.47), near January's
+  1.43.
+- **Still waiting on labels:** the tracked count (scrubbed truth), hand counts
+  (nine review days), the rain gate (96 frames), the standing set.
